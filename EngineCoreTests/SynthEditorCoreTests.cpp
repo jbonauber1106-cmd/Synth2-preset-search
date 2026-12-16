@@ -1,6 +1,7 @@
 #include "TestFramework.hpp"
 
 #include "../EditorCore/SynthEditorCore.hpp"
+#include "../EditorCore/State.hpp"
 
 using namespace oxo;
 using namespace oxo::s2;
@@ -51,4 +52,35 @@ OXO_TEST(PatchLoadSkipsLockedParametersButManualEditsStillWork) {
     OXO_EXPECT(!editor.ToggleParameterLock(kFilterFreq));
     editor.ApplyPatch(patch);
     OXO_EXPECT_EQ(editor.values[size_t(kFilterFreq)], 12);
+}
+
+
+OXO_TEST(PluginStateRoundTripsLocksAndKeepsLegacyStateCompatible) {
+    vst3::PluginState state;
+    state.patch = InitPatch();
+    state.patch.name = "Lock test";
+    state.editorWidth = 812;
+    state.parameterLocks[size_t(kFilterFreq)] = 1;
+    state.parameterLocks[size_t(kAmpAttack)] = 1;
+
+    const std::vector<uint8_t> encoded = vst3::EncodeState(state);
+    OXO_EXPECT(encoded.size() > 8);
+    OXO_EXPECT_EQ(encoded[4], uint8_t(6));
+
+    vst3::PluginState decoded;
+    OXO_EXPECT(vst3::DecodeState(encoded.data(), encoded.size(), decoded));
+    OXO_EXPECT_EQ(decoded.editorWidth, uint32_t(812));
+    OXO_EXPECT_EQ(decoded.parameterLocks[size_t(kFilterFreq)], uint8_t(1));
+    OXO_EXPECT_EQ(decoded.parameterLocks[size_t(kAmpAttack)], uint8_t(1));
+    OXO_EXPECT_EQ(decoded.parameterLocks[size_t(kOsc1Shape)], uint8_t(0));
+    OXO_EXPECT_EQ(decoded.patch.name, std::string("Lock test"));
+
+    // An old state with no lock data restores with every lock cleared.
+    vst3::PluginState legacy;
+    legacy.patch = InitPatch();
+    const std::vector<uint8_t> oldEncoded = vst3::EncodeState(legacy);
+    OXO_EXPECT_EQ(oldEncoded[4], uint8_t(4));
+    vst3::PluginState oldDecoded;
+    OXO_EXPECT(vst3::DecodeState(oldEncoded.data(), oldEncoded.size(), oldDecoded));
+    for (uint8_t locked : oldDecoded.parameterLocks) OXO_EXPECT_EQ(locked, uint8_t(0));
 }
