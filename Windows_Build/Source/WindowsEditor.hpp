@@ -79,6 +79,9 @@ private:
         std::vector<int> slotOrder; // display position -> real slot number (never renumbers patches)
         std::wstring wideName; // for the natural sort
     };
+    // Synth2PresetSearchPatch: global preset-name search. The pair always
+    // points back to the real library bank and slot; results never renumber.
+    struct SearchResult { int bank = -1; int slot = -1; };
     void constructLayout();
     void useSection(SectionId section);
     void addControl(Control control);
@@ -211,7 +214,12 @@ private:
     bool keyDown(UINT key); // true = handled
     void loadSlot(int bank, int slot);
     static LRESULT CALLBACK nameFieldProc(HWND field, UINT message, WPARAM w, LPARAM l);
-    static constexpr UINT kFieldKeyMessage = WM_APP + 2; // name field: Return / Esc (wParam)
+    static LRESULT CALLBACK searchFieldProc(HWND field, UINT message, WPARAM w, LPARAM l);
+    static constexpr UINT kFieldKeyMessage = WM_APP + 2; // edit field: Return / Esc (wParam)
+    static constexpr int kSearchControlId = 0x5352;
+    void updateSearchControl();
+    void rebuildSearchResults();
+    bool searchActive() const { return !searchQuery_.empty(); }
     void dragMove(float x, float y);
     void dragEnd(bool drop); // false = cancelled
     Gdiplus::RectF dragLabelRect() const;
@@ -253,6 +261,7 @@ private:
     OxoSynth2Hooks hooks_{};
     HWND window_ = nullptr;
     HWND editName_ = nullptr;
+    HWND editSearch_ = nullptr; // global preset search (browser only)
     ULONG_PTR gdiplusToken_ = 0;
     // Shared geometry for sections, controls, drawing and MIDI learn.
     // These built-in values are the fallback when layout.json is absent/invalid.
@@ -351,6 +360,8 @@ private:
     int observedInstanceWidth_ = 0; // detect DAW state restoration while editor is open
     std::vector<Bank> banks_;
     std::vector<int> bankOrder_;
+    std::wstring searchQuery_;
+    std::vector<SearchResult> searchResults_;
     std::unordered_set<std::string> nameSortedBanks_; // per-bank, UI-only sort preference
     std::string libraryRoot_;
     std::vector<winfav::Item> favourites_;
