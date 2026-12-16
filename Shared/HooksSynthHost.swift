@@ -10,6 +10,8 @@ final class HooksSynthHost: SynthHost {
     private func str(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
 
     func value(_ id: Int) -> Int { Int(h.getValue(h.ctx, Int32(id))) }
+    func isParameterLocked(_ id: Int) -> Bool { h.isParameterLocked(h.ctx, Int32(id)) != 0 }
+    func toggleParameterLock(_ id: Int) -> Bool { h.toggleParameterLock(h.ctx, Int32(id)) != 0 }
     func beginEdit(_ id: Int) { h.beginEdit(h.ctx, Int32(id)) }
     func setValue(_ id: Int, _ value: Int) { h.setValue(h.ctx, Int32(id), Int32(value)) }
     func endEdit(_ id: Int) { h.endEdit(h.ctx, Int32(id)) }
