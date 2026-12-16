@@ -82,6 +82,13 @@ public protocol SynthHost: AnyObject {
     var programChange: Bool { get set }
 }
 
+/// Snapshot and test hosts can omit lock support; real plugin hosts override
+/// these defaults through the C hooks.
+extension SynthHost {
+    func isParameterLocked(_ id: Int) -> Bool { false }
+    func toggleParameterLock(_ id: Int) -> Bool { false }
+}
+
 /// The voice grid's feed, apart from SynthModel so a 30 Hz change only
 /// redraws the grid, not the whole panel.
 final class VoiceActivity: ObservableObject {
@@ -253,6 +260,8 @@ final class SynthModel: ObservableObject {
             }
         }
         if changed { values = fresh }
+        let freshLocks = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
+        if freshLocks != lockedParameters { lockedParameters = freshLocks }
         let s = host.patchSerial
         if s != serial {
             serial = s
