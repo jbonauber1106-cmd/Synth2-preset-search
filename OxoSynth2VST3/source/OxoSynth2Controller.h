@@ -53,6 +53,7 @@ public:
     uint64_t VoiceStates() override;
     void AllNotesOff() override;
     bool ProgramBankChanged(const s2::ProgramBankValues &values) override;
+    void ParameterLocksChanged() override;
     bool ProgramChangeOn() override { return programChangeOn_; }
     void SetProgramChangeOn(bool on) override;
 
