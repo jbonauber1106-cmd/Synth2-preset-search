@@ -219,7 +219,7 @@ final class SynthModel: ObservableObject {
     init(host: SynthHost) {
         self.host = host
         values = (0..<Self.hostParamCount).map { host.value($0) }
-        lockedParameters = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
+        lockedParameters = Set((0..<Self.paramCount).filter { host.isParameterLocked($0) })
         learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
         patchName = host.patchName
         programChange = host.programChange
@@ -266,7 +266,7 @@ final class SynthModel: ObservableObject {
         if s != serial {
             serial = s
             patchName = host.patchName
-            lockedParameters = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
+            lockedParameters = Set((0..<Self.paramCount).filter { host.isParameterLocked($0) })
             syncProgram()
             syncTheme()
         }
@@ -352,7 +352,7 @@ final class SynthModel: ObservableObject {
 
     @discardableResult
     func toggleLock(_ id: Int) -> Bool {
-        guard (0..<Self.hostParamCount).contains(id) else { return false }
+        guard (0..<Self.paramCount).contains(id) else { return false }
         let locked = host.toggleParameterLock(id)
         if locked { lockedParameters.insert(id) }
         else { lockedParameters.remove(id) }
