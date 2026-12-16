@@ -136,6 +136,7 @@ tresult PLUGIN_API OxoSynth2Controller::setComponentState(IBStream *state) {
         blob.insert(blob.end(), chunk, chunk + read);
     vst3::PluginState st;
     if (!vst3::DecodeState(blob.data(), blob.size(), st)) return kResultFalse;
+    RestoreParameterLocks(st.parameterLocks);
     const s2::Sy1Patch &patch = st.patch;
     for (int i = 0; i < s2::kParamCount; ++i) setParamNormalized(Vst::ParamID(i), s2::ToNormalized(i, patch.values[i]));
     setParamNormalized(Vst::ParamID(s2::kVolumeParamId), s2::ToNormalized(s2::kVolumeParamId, st.volume));
@@ -192,7 +193,10 @@ tresult PLUGIN_API OxoSynth2Controller::getUnitByBus(Vst::MediaType type, Vst::B
 // The processor can receive messages from now on: hand it the current bank.
 tresult PLUGIN_API OxoSynth2Controller::connect(Vst::IConnectionPoint *other) {
     const tresult result = EditControllerEx1::connect(other);
-    if (result == kResultOk) ResendProgramBank();
+    if (result == kResultOk) {
+        ResendProgramBank();
+        ResendParameterLocks();
+    }
     return result;
 }
 
@@ -261,6 +265,18 @@ void OxoSynth2Controller::ProgramChanged(const s2::LibraryProgram &program) {
     }
     // The program parameter shows the slot (the bank becomes the current one).
     if (program.slot >= 0) EditControllerEx1::setParamNormalized(kProgramParamId, program.slot / 127.0);
+}
+
+void OxoSynth2Controller::ParameterLocksChanged() {
+    if (Vst::IMessage *message = allocateMessage()) {
+        message->setMessageID("OxoParameterLocks");
+        if (Vst::IAttributeList *attributes = message->getAttributes()) {
+            const auto &locks = ParameterLockState();
+            attributes->setBinary("locks", locks.data(), uint32(locks.size()));
+        }
+        sendMessage(message);
+        message->release();
+    }
 }
 
 bool OxoSynth2Controller::ProgramBankChanged(const s2::ProgramBankValues &values) {
