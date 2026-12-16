@@ -176,6 +176,7 @@ private:
     void syncTheme();
     void captureThemeResetBaseline();
     void showParameterMenu(const Control& c);
+    bool toggleParameterLockAt(float x,float y);
     void reloadPatch();
     void stepPatch(int direction);
     void showFileDialog(bool save);
