@@ -260,7 +260,7 @@ final class SynthModel: ObservableObject {
             }
         }
         if changed { values = fresh }
-        let freshLocks = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
+        let freshLocks = Set((0..<Self.paramCount).filter { host.isParameterLocked($0) })
         if freshLocks != lockedParameters { lockedParameters = freshLocks }
         let s = host.patchSerial
         if s != serial {
