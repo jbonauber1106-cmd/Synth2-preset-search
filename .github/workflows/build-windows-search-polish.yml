@@ -1,0 +1,117 @@
+name: Build Synth2+ Windows x64 (search UI polish)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64 VST3 + storage tests
+    runs-on: windows-2022
+    steps:
+      - name: Check out project source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Initialize Steinberg VST3 SDK
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:GITHUB_WORKSPACE 'third_party/vst3sdk'
+          $required = Join-Path $sdk 'public.sdk/source/vst/vstaudioeffect.cpp'
+
+          if (!(Test-Path $required)) {
+            if (Test-Path $sdk) {
+              Remove-Item -LiteralPath $sdk -Recurse -Force
+            }
+            New-Item -ItemType Directory -Force -Path (Split-Path $sdk) | Out-Null
+            git clone https://github.com/steinbergmedia/vst3sdk.git $sdk
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not clone the Steinberg VST3 SDK.'
+            }
+          }
+
+          git -C $sdk submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not initialize the VST3 SDK submodules.'
+          }
+
+          if (!(Test-Path $required)) {
+            throw "VST3 SDK checkout is incomplete; missing: $required"
+          }
+          Write-Host 'Steinberg VST3 SDK is ready.'
+
+      - name: Set up Python for the one-time UI polish patch
+        if: hashFiles('polish_preset_search_ui.py') != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Apply preset-search UI polish
+        shell: pwsh
+        run: |
+          if (Test-Path 'polish_preset_search_ui.py') {
+            python polish_preset_search_ui.py
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Preset-search UI polish patch failed. No build was attempted.'
+            }
+          } else {
+            Write-Host 'UI polish is already committed; no patch script is needed.'
+          }
+
+      - name: Show toolchain and SDK state
+        shell: cmd
+        run: |
+          cmake --version
+          git submodule status
+
+      - name: Build plugin and run storage tests
+        shell: cmd
+        run: call build_windows.bat --no-pause
+
+      - name: Upload VST3 bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Synth2plus-Windows-x64-VST3-search-polish
+          path: dist/Synth2+.vst3/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit tested UI polish to this branch
+        if: success()
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          git add Windows_Build/Source/WindowsEditor.cpp Windows_Build/Source/WindowsEditor.hpp
+          if (Test-Path 'polish_preset_search_ui.py') {
+            git rm --cached polish_preset_search_ui.py
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage removal of the temporary patch script.' }
+          }
+
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host 'No source changes to commit.'
+            exit 0
+          }
+
+          git commit -m 'Polish Synth2+ preset search keyboard and UI'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not commit the tested source changes.' }
+
+          git push origin "HEAD:$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Build succeeded, but GitHub rejected the automatic source commit. The VST3 artifact is still available above.'
+          }
+
+      - name: Upload build log after failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Synth2plus-Windows-search-polish-build-log
+          path: build/clang-cl/build.log
+          if-no-files-found: ignore
+          retention-days: 14
