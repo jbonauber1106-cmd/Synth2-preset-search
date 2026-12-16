@@ -1,20 +1,7 @@
-name: Build Synth2+ Windows x64 (preset search)
+name: Build Synth2+ Windows x64 (preset-search refinements)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - preset-search-clean
-    paths:
-      - 'apply_preset_search.py'
-      - 'Windows_Build/**'
-      - 'EngineCore/**'
-      - 'EditorCore/**'
-      - 'OxoSynth2VST3/**'
-      - 'Shared/**'
-      - 'third_party/**'
-      - 'build_windows.bat'
-      - '.github/workflows/build-windows-baseline.yml'
 
 # The workflow commits the tested editor changes back to the selected branch
 # after a successful build. The temporary patch script is removed in that commit.
@@ -63,22 +50,22 @@ jobs:
           Write-Host 'Steinberg VST3 SDK is ready.'
           git -C $sdk submodule status --recursive
 
-      - name: Set up Python for the one-time source patch
-        if: hashFiles('apply_preset_search.py') != ''
+      - name: Set up Python for the preset-search refinement patch
+        if: hashFiles('refine_preset_search.py') != ''
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
 
-      - name: Apply global preset-name search UI
+      - name: Apply preset-search refinements
         shell: pwsh
         run: |
-          if (Test-Path 'apply_preset_search.py') {
-            python apply_preset_search.py
+          if (Test-Path 'refine_preset_search.py') {
+            python refine_preset_search.py
             if ($LASTEXITCODE -ne 0) {
-              throw 'Preset-search source patch failed. No build was attempted.'
+              throw 'Preset-search refinement patch failed. No build was attempted.'
             }
           } else {
-            Write-Host 'Preset-search C++ changes are already committed; no patch script is needed.'
+            Write-Host 'Preset-search refinements are already committed; no patch script is needed.'
           }
 
       - name: Show toolchain
@@ -95,7 +82,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Synth2plus-Windows-x64-VST3-preset-search
+          name: Synth2plus-Windows-x64-VST3-search-refinements
           path: dist/Synth2+.vst3/
           if-no-files-found: error
           retention-days: 14
@@ -110,8 +97,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
           git add Windows_Build/Source/WindowsEditor.cpp Windows_Build/Source/WindowsEditor.hpp
-          if (Test-Path 'apply_preset_search.py') {
-            git rm --cached apply_preset_search.py
+          if (Test-Path 'refine_preset_search.py') {
+            git rm --cached refine_preset_search.py
             if ($LASTEXITCODE -ne 0) { throw 'Could not stage removal of the temporary patch script.' }
           }
 
@@ -121,7 +108,7 @@ jobs:
             exit 0
           }
 
-          git commit -m 'Add global preset-name search to Windows browser'
+          git commit -m 'Refine Windows preset search UI and persistence'
           if ($LASTEXITCODE -ne 0) { throw 'Could not commit the tested source changes.' }
 
           git push origin "HEAD:$env:GITHUB_REF_NAME"
