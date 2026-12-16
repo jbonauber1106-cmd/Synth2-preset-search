@@ -54,6 +54,7 @@ constexpr UINT kEditSetCueBanner=0x1501; // EM_SETCUEBANNER; no Common Controls 
 constexpr int kClearSearchControlId=0x5353;
 
 // Synth2PresetSearchPatch: readable results, clear button, persistent query
+// Synth2PresetSearchPatch: escape closes browser; themed non-flickering controls
 std::wstring loadRememberedPresetSearch() {
     const auto root=storage::Root();
     if(root.empty()) return {};
@@ -531,7 +532,7 @@ win::WindowClass& WindowsEditor::windowClass() {
 }
 void WindowsEditor::attachedToParent() {
     if(window_ || !systemWindow || !windowClass().Acquire()) return;
-    window_=CreateWindowExW(0,windowClass().Name(),L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,
+    window_=CreateWindowExW(0,windowClass().Name(),L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
                           0,0,rect.getWidth(),rect.getHeight(),
                           reinterpret_cast<HWND>(systemWindow),nullptr,win::ModuleInstance(),this);
     if(!window_) {windowClass().Release();return;}
@@ -562,6 +563,8 @@ void WindowsEditor::removedFromParent() {
     if(editName_) {DestroyWindow(editName_);editName_=nullptr;}
     if(editSearch_) {DestroyWindow(editSearch_);editSearch_=nullptr;}
     if(btnClearSearch_) {DestroyWindow(btnClearSearch_);btnClearSearch_=nullptr;}
+    if(searchEditBrush_) {DeleteObject(searchEditBrush_);searchEditBrush_=nullptr;}
+    searchEditBrushColor_=0xFFFFFFFFu;
     if(window_) {KillTimer(window_,1);DestroyWindow(window_);window_=nullptr;windowClass().Release();}
     releaseBuffers(); // the editor object may outlive its window: no bitmaps while closed
 }
@@ -1628,6 +1631,8 @@ void WindowsEditor::setVoiceGrid(const winvoice::Palette& palette) {
     if(voiceGrid_==palette)return;
     // Continuous colour dragging must not write the JSON file for each mouse event.
     voiceGrid_=palette;
+    if(editSearch_) InvalidateRect(editSearch_,nullptr,TRUE);
+    if(btnClearSearch_) InvalidateRect(btnClearSearch_,nullptr,FALSE);
     sharedThemes().remember(theme_,&voiceGrid_);
     activeThemeFile_.clear(); // no longer the exact saved file once modified
     // Do not refresh the live hex editor while a user is typing.
@@ -1647,6 +1652,8 @@ void WindowsEditor::syncTheme() {
     theme_=*restored;
     activeThemeFile_.clear();
     voiceGrid_=winvoice::Load(storage::Root(),theme_);
+    if(editSearch_) InvalidateRect(editSearch_,nullptr,TRUE);
+    if(btnClearSearch_) InvalidateRect(btnClearSearch_,nullptr,FALSE);
     captureThemeResetBaseline();
     for(size_t i=0;i<colors_.size();++i) colors_[i]=rgb(int(theme_[i]));
     if(themeEditor_) themeEditor_->Refresh();
@@ -2843,7 +2850,7 @@ void WindowsEditor::updateSearchControl() {
     const float sy=float(std::max(1,rect.getHeight()))/kDesignHeight;
     constexpr int editX=204, controlY=38, editWidth=116, buttonX=321, buttonWidth=19, controlHeight=19;
     if(!editSearch_) {
-        editSearch_=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",searchQuery_.c_str(),
+        editSearch_=CreateWindowExW(0,L"EDIT",searchQuery_.c_str(),
             WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|WS_TABSTOP,
             int(editX*sx),int(controlY*sy),int(editWidth*sx),int(controlHeight*sy),
             window_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSearchControlId)),
@@ -2861,7 +2868,7 @@ void WindowsEditor::updateSearchControl() {
     }
     if(!btnClearSearch_) {
         btnClearSearch_=CreateWindowExW(0,L"BUTTON",L"\x00D7",
-            WS_CHILD|WS_TABSTOP|BS_PUSHBUTTON|BS_FLAT,
+            WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,
             int(buttonX*sx),int(controlY*sy),int(buttonWidth*sx),int(controlHeight*sy),
             window_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(kClearSearchControlId)),
             win::ModuleInstance(),nullptr);
@@ -2925,6 +2932,11 @@ void WindowsEditor::drawBrowser(Graphics& g) {
     fill(g,p[kPanel],x,y,w,h);
     stroke(g,p[kHeader],x,y,w,h,1.5f);
     fill(g,p[kHeader],x+1,y+1,w-2,27);
+    if(!writing_) {
+        const Color searchSurface=rgb(int(voiceGrid_[winvoice::BrowserBackground]));
+        fill(g,searchSurface,203.5f,37.5f,136.f,20.f);
+        roundedOutline(g,blend(searchSurface,p[kHeader],.55f),203.5f,37.5f,136.f,20.f,3.f,.85f);
+    }
     text(g,writing_?L"Write patch":L"Banks",x+7,y+2,135,24,12,p[kHeaderText],true);
     if(writing_) {
         darkButton(g,p[kButton],514,38,84,20,hoveredChrome_==9);
@@ -3221,11 +3233,6 @@ bool WindowsEditor::keyDown(UINT key) {
     }
     if((GetKeyState(VK_CONTROL)|GetKeyState(VK_MENU)|GetKeyState(VK_LWIN)|GetKeyState(VK_RWIN))&0x8000) return false;
     if(key==VK_ESCAPE) {
-        if(browser_ && !writing_ && searchActive()) {
-            if(editSearch_) { SetWindowTextW(editSearch_,L""); SetFocus(editSearch_); }
-            else { searchQuery_.clear(); rebuildSearchResults(); repaint(); }
-            return true;
-        }
         if(press_.active) dragEnd(false);
         else if(browser_) closeBrowser();
         else if(midiLearn_) setLearn(false);
@@ -4456,6 +4463,45 @@ LRESULT WindowsEditor::windowMessage(UINT msg,WPARAM wp,LPARAM lp) {
     const float sx=float(std::max(1,rect.getWidth()))/kDesignWidth;
     const float sy=float(std::max(1,rect.getHeight()))/kDesignHeight;
     switch(msg) {
+    case WM_CTLCOLOREDIT:
+        if(reinterpret_cast<HWND>(lp)==editSearch_) {
+            HDC dc=reinterpret_cast<HDC>(wp);
+            const uint32_t bgValue=voiceGrid_[winvoice::BrowserBackground];
+            const uint32_t fgValue=voiceGrid_[winvoice::PresetName];
+            const COLORREF background=RGB((bgValue>>16)&255u,(bgValue>>8)&255u,bgValue&255u);
+            const COLORREF foreground=RGB((fgValue>>16)&255u,(fgValue>>8)&255u,fgValue&255u);
+            if(!searchEditBrush_ || searchEditBrushColor_!=background) {
+                if(searchEditBrush_) DeleteObject(searchEditBrush_);
+                searchEditBrush_=CreateSolidBrush(background);
+                searchEditBrushColor_=background;
+            }
+            SetBkMode(dc,OPAQUE);
+            SetBkColor(dc,background);
+            SetTextColor(dc,foreground);
+            return reinterpret_cast<LRESULT>(searchEditBrush_ ? searchEditBrush_ : GetSysColorBrush(COLOR_WINDOW));
+        }
+        return DefWindowProcW(window_,msg,wp,lp);
+    case WM_DRAWITEM: {
+        auto* item=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        if(item && item->hwndItem==btnClearSearch_) {
+            const bool hot=(item->itemState&(ODS_HOTLIGHT|ODS_SELECTED))!=0;
+            const uint32_t bgValue=hot?voiceGrid_[winvoice::BrowserSelection]:voiceGrid_[winvoice::BrowserBackground];
+            const uint32_t fgValue=voiceGrid_[winvoice::PresetName];
+            const COLORREF background=RGB((bgValue>>16)&255u,(bgValue>>8)&255u,bgValue&255u);
+            const int luminance=int(299*((bgValue>>16)&255u)+587*((bgValue>>8)&255u)+114*(bgValue&255u))/1000;
+            const COLORREF foreground=hot?(luminance<140?RGB(255,255,255):RGB(16,16,16)):
+                RGB((fgValue>>16)&255u,(fgValue>>8)&255u,fgValue&255u);
+            HBRUSH brush=CreateSolidBrush(background);
+            if(brush) { FillRect(item->hDC,&item->rcItem,brush); DeleteObject(brush); }
+            SetBkMode(item->hDC,TRANSPARENT);
+            SetTextColor(item->hDC,foreground);
+            RECT glyphRect=item->rcItem;
+            DrawTextW(item->hDC,L"\u00D7",1,&glyphRect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            if(item->itemState&ODS_FOCUS) DrawFocusRect(item->hDC,&item->rcItem);
+            return TRUE;
+        }
+        return DefWindowProcW(window_,msg,wp,lp);
+    }
     case WM_ERASEBKGND:return 1;
     // Everything scales with the window: a size change redraws all of it
     // (Windows itself would only invalidate the newly exposed strip).

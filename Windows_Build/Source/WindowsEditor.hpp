@@ -263,6 +263,9 @@ private:
     HWND editName_ = nullptr;
     HWND editSearch_ = nullptr; // global preset search (browser only)
     HWND btnClearSearch_ = nullptr; // clears the query and returns focus to editSearch_
+    HBRUSH searchEditBrush_ = nullptr; // theme-matched EDIT background, cached to avoid GDI leaks
+    COLORREF searchEditBrushColor_ = 0xFFFFFFFFu;
+    // Synth2PresetSearchPatch: escape closes browser; themed non-flickering controls
     ULONG_PTR gdiplusToken_ = 0;
     // Shared geometry for sections, controls, drawing and MIDI learn.
     // These built-in values are the fallback when layout.json is absent/invalid.
