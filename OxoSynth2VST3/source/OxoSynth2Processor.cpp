@@ -112,6 +112,18 @@ tresult PLUGIN_API OxoSynth2Processor::notify(Vst::IMessage *message) {
         return kResultOk;
     }
 #endif
+    if (message && strcmp(message->getMessageID(), "OxoParameterLocks") == 0) {
+        const void *data = nullptr;
+        uint32 size = 0;
+        if (message->getAttributes() &&
+            message->getAttributes()->getBinary("locks", data, size) == kResultOk &&
+            size == sizeof(s2::ParameterLockMask)) {
+            const auto *locks = static_cast<const uint8_t *>(data);
+            for (int i = 0; i < s2::kLockableParamCount; ++i)
+                parameterLocks_[size_t(i)].store(locks[size_t(i)] ? 1 : 0, std::memory_order_relaxed);
+        }
+        return kResultOk;
+    }
     if (message && strcmp(message->getMessageID(), "OxoProgramBank") == 0) {
         const void *data = nullptr;
         uint32 size = 0;
@@ -153,6 +165,8 @@ tresult PLUGIN_API OxoSynth2Processor::getState(IBStream *state) {
     }
     for (int i = 0; i < s2::kParamCount; ++i) st.patch.values[i] = values_[i].load();
     st.volume = volume_.load();
+    for (int i = 0; i < s2::kLockableParamCount; ++i)
+        st.parameterLocks[size_t(i)] = parameterLocks_[size_t(i)].load(std::memory_order_relaxed);
 #if defined(_WIN32)
     st.editorWidth = uint32_t(editorWidth_.load());
 #endif
@@ -181,6 +195,8 @@ tresult PLUGIN_API OxoSynth2Processor::setState(IBStream *state) {
         theme_ = st.theme;
     }
     for (int i = 0; i < s2::kParamCount; ++i) values_[i] = st.patch.values[i];
+    for (int i = 0; i < s2::kLockableParamCount; ++i)
+        parameterLocks_[size_t(i)].store(st.parameterLocks[size_t(i)] ? 1 : 0, std::memory_order_relaxed);
     clearDelay_ = true;
     pending_ = true;
     return kResultOk;
@@ -241,10 +257,27 @@ void OxoSynth2Processor::applyParameter(Vst::ParamID id, double normalized, int3
 // empty slot = nothing); the host / controller hear of every changed value
 // and of the slot (token).
 void OxoSynth2Processor::applyProgram(int program, int32 offset, Vst::IParameterChanges *out) {
-    const s2::PatchValues *v = s2::SwitchProgram(synth_, programs_.Current(), program);
-    if (!v) return;
+    const s2::ProgramBankValues *bank = programs_.Current();
+    if (!bank || program < 0 || program >= s2::kBankSlots || !bank->present[size_t(program)]) return;
+
+    // Snapshot the current live values at the event's sample offset. This
+    // includes earlier automation / MIDI edits in this block, and only
+    // preset switching consults the lock mask; regular parameter input stays
+    // entirely untouched.
+    s2::PatchValues current{};
+    s2::ParameterLockMask locks{};
+    for (int p = 0; p < s2::kParamCount; ++p)
+        current[size_t(p)] = values_[size_t(p)].load(std::memory_order_relaxed);
+    for (int p = 0; p < s2::kLockableParamCount; ++p)
+        locks[size_t(p)] = parameterLocks_[size_t(p)].load(std::memory_order_relaxed);
+
+    const s2::PatchValues applied = s2::PreserveLockedParameters(bank->values[size_t(program)], current, locks);
+    synth_.ClearDelay();
+    synth_.BeginPatchChange();
+    synth_.SetPatch(applied);
+
     for (int p = 0; p < s2::kParamCount; ++p) {
-        const int32_t native = (*v)[size_t(p)];
+        const int32_t native = applied[size_t(p)];
         if (native == values_[size_t(p)].exchange(native, std::memory_order_relaxed)) continue;
         AddOutputPoint(out, Vst::ParamID(p), offset, s2::ToNormalized(p, native));
     }
