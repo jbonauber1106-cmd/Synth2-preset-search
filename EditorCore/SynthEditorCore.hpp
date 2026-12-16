@@ -154,10 +154,10 @@ public:
     }
 
     bool IsParameterLocked(int id) const {
-        return id >= 0 && id < s2::kLockableParamCount && parameterLocks_[size_t(id)] != 0;
+        return id >= 0 && id < s2::kParamCount && parameterLocks_[size_t(id)] != 0;
     }
     bool ToggleParameterLock(int id) {
-        if (id < 0 || id >= s2::kLockableParamCount) return false;
+        if (id < 0 || id >= s2::kParamCount) return false;
         uint8_t &locked = parameterLocks_[size_t(id)];
         locked = locked ? 0 : 1;
         ParameterLocksChanged();
