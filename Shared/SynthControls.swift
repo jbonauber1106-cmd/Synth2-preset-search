@@ -99,8 +99,39 @@ private struct Learnable: ViewModifier {
     }
 }
 
+private struct ParameterLockable: ViewModifier {
+    @ObservedObject var model: SynthModel
+    let id: Int
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if model.isLocked(id) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(2)
+                        .background(Circle().fill(Theme.learn))
+                        .offset(x: 2, y: -2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contextMenu {
+                Button {
+                    model.toggleLock(id)
+                } label: {
+                    Label(model.isLocked(id) ? "Unlock Parameter" : "Lock Parameter",
+                          systemImage: model.isLocked(id) ? "lock.open" : "lock")
+                }
+            }
+    }
+}
+
 extension View {
     func learnable(_ model: SynthModel, _ id: Int) -> some View { modifier(Learnable(model: model, id: id)) }
+    func parameterLockable(_ model: SynthModel, _ id: Int) -> some View {
+        modifier(ParameterLockable(model: model, id: id))
+    }
 
     /// Wheel over a stepped control (displays, radios): 33 pt per step.
     func displayWheel(_ model: SynthModel, _ id: Int, remainder: Binding<Double>) -> some View {
@@ -204,6 +235,7 @@ struct KnobView: View {
                 .frame(height: 12)
         }
         .learnable(model, id)
+        .parameterLockable(model, id)
     }
 }
 
@@ -552,6 +584,7 @@ struct MenuDisplay: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        .parameterLockable(model, id)
         .padding(.horizontal, 4)
         .frame(width: width, height: 16)
         .background(RoundedRectangle(cornerRadius: 2).fill(theme.displayFill))
