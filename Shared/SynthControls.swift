@@ -106,7 +106,7 @@ private struct ParameterLockable: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .topTrailing) {
-                if model.isLocked(id) {
+                if id < SynthModel.paramCount && model.isLocked(id) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 7, weight: .bold))
                         .foregroundColor(.white)
@@ -117,11 +117,13 @@ private struct ParameterLockable: ViewModifier {
                 }
             }
             .contextMenu {
-                Button {
-                    model.toggleLock(id)
-                } label: {
-                    Label(model.isLocked(id) ? "Unlock Parameter" : "Lock Parameter",
-                          systemImage: model.isLocked(id) ? "lock.open" : "lock")
+                if id < SynthModel.paramCount {
+                    Button {
+                        model.toggleLock(id)
+                    } label: {
+                        Label(model.isLocked(id) ? "Unlock Parameter" : "Lock Parameter",
+                              systemImage: model.isLocked(id) ? "lock.open" : "lock")
+                    }
                 }
             }
     }
