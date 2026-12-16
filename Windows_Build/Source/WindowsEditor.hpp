@@ -262,6 +262,7 @@ private:
     HWND window_ = nullptr;
     HWND editName_ = nullptr;
     HWND editSearch_ = nullptr; // global preset search (browser only)
+    HWND btnClearSearch_ = nullptr; // clears the query and returns focus to editSearch_
     ULONG_PTR gdiplusToken_ = 0;
     // Shared geometry for sections, controls, drawing and MIDI learn.
     // These built-in values are the fallback when layout.json is absent/invalid.
@@ -362,6 +363,8 @@ private:
     std::vector<int> bankOrder_;
     std::wstring searchQuery_;
     std::vector<SearchResult> searchResults_;
+    bool searchStateInitialized_ = false;
+    // Synth2PresetSearchPatch: readable results, clear button, persistent query
     std::unordered_set<std::string> nameSortedBanks_; // per-bank, UI-only sort preference
     std::string libraryRoot_;
     std::vector<winfav::Item> favourites_;
