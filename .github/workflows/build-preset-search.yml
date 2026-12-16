@@ -1,0 +1,38 @@
+name: Build Synth2+ with preset search
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+    steps:
+      - name: Check out Synth2+ and its SDK submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Apply global preset-name search
+        run: python apply_preset_search.py
+
+      - name: Configure Windows x64 build
+        run: cmake -S Windows_Build -B build/preset-search -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+
+      - name: Build VST3
+        run: cmake --build build/preset-search --config Release --target OxoSynth2VST3 --parallel
+
+      - name: Upload VST3 bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Synth2plus-preset-search-VST3
+          path: build/preset-search/VST3/Release/Synth2+.vst3/
+          if-no-files-found: error
+          retention-days: 14
