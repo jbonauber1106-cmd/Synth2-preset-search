@@ -91,8 +91,8 @@ private:
 using ProgramMailbox = RtMailbox<ProgramBankValues>;
 
 // Apply the same per-instance locks to MIDI program changes as the editor
-// applies to file / bank loads. The master volume is deliberately absent
-// from PatchValues, but has a lockable UI control of its own.
+// applies to file / bank loads. Master volume is not part of PatchValues or
+// this lock mask: presets never touch it.
 inline PatchValues PreserveLockedParameters(const PatchValues &preset, const PatchValues &current,
                                             const ParameterLockMask &locks) {
     PatchValues result = preset;
