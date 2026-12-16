@@ -384,8 +384,16 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   automatable, like the SDK sample), `getUnitByBus` = root for every
   channel. The AUv2 wrapper turns that list into AU factory presets (names
   as read at instantiation). AUv3: MIDI 1 0xC0 + UMP MIDI 2.0 program change.
-  Per-instance parameter locks cover IDs 0..98 only (master volume 99 is
-  outside every preset). A lock filters preset-originated writes only:
+  MENU > PROGRAM CHANGE (checkmark, every platform): off = program
+  changes ignored by the DSP. Per-user preference `"programChange"`
+  (default FALSE: ignored until checked) in settings.json
+  (`storage::LoadProgramChange`), read by each instance when it starts (VST3 processor + controller, AUv3); the
+  toggle saves it and tells this instance's DSP (VST3 message
+  "OxoProgramChangeOn"), other open instances keep theirs until reloaded.
+  Hooks `programChange` / `setProgramChange`, LCD "program change: on/off".
+  Checks: `EngineCoreTests/ProgramChangeTests.cpp`, au_harness.
+- PARAMETER LOCKS: per-instance locks cover IDs 0..98 only (master volume
+  99 is outside every preset). A lock filters preset-originated writes only:
   `SynthEditorCore::ApplyPatch` skips locked values for .sy1 loads, browser
   loads and Initialize; MIDI Program Change uses `PreserveLockedParameters`
   in the VST3 processor / AUv3 render path. Manual edits, host automation and
@@ -396,14 +404,6 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   marks locked controls. `EngineCoreTests/SynthEditorCoreTests.cpp` checks
   patch-load filtering/manual edits and state round trips; program-lock
   preservation is covered in `ProgramChangeTests.cpp`.
-  MENU > PROGRAM CHANGE (checkmark, every platform): off = program
-  changes ignored by the DSP. Per-user preference `"programChange"`
-  (default FALSE: ignored until checked) in settings.json
-  (`storage::LoadProgramChange`), read by each instance when it starts (VST3 processor + controller, AUv3); the
-  toggle saves it and tells this instance's DSP (VST3 message
-  "OxoProgramChangeOn"), other open instances keep theirs until reloaded.
-  Hooks `programChange` / `setProgramChange`, LCD "program change: on/off".
-  Checks: `EngineCoreTests/ProgramChangeTests.cpp`, au_harness.
 - STATE CHUNK (`EditorCore/State.hpp` `PluginState`; AUv3 fullState key
   "OXS2" = same bytes): the common v4 header is `'OXS2'` + u32 version +
   u32 master volume + i32 program slot + u32 len + bank folder (relative to
