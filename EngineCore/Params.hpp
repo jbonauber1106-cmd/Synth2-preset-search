@@ -151,7 +151,8 @@ using PatchValues = std::array<int32_t, kParamCount>;
 // measure_volume.py: Synth1 keeps it in chunk word 651) 0..127, 64 = unity
 // (default), 32 = -6.9 dB, 127 = +10.9 dB, 0 = silence: tables::kVolumeGain.
 inline constexpr int kVolumeParamId = kParamCount;
-inline constexpr int kLockableParamCount = kVolumeParamId + 1;
+// Locks cover actual patch parameters only. Master volume is not in a preset.
+inline constexpr int kLockableParamCount = kParamCount;
 using ParameterLockMask = std::array<uint8_t, kLockableParamCount>;
 inline constexpr ParamInfo kVolumeParam = {"volume", "volume", 0, 127, 64, true};
 inline constexpr double VolumeGain(int32_t v) { return tables::kVolumeGain[v < 0 ? 0 : v > 127 ? 127 : v]; }
