@@ -23,10 +23,42 @@ jobs:
     name: Windows x64 VST3 + storage tests
     runs-on: windows-2022
     steps:
-      - name: Check out source and submodules
+      - name: Check out project source
         uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      # The Windows build script expects the Steinberg SDK at this exact path.
+      # Some copies of this repository do not initialize or declare the SDK
+      # submodule, so provision it explicitly when the required SDK source is absent.
+      - name: Initialize Steinberg VST3 SDK
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:GITHUB_WORKSPACE 'third_party/vst3sdk'
+          $required = Join-Path $sdk 'public.sdk/source/vst/vstaudioeffect.cpp'
+
+          if (!(Test-Path $required)) {
+            if (Test-Path $sdk) {
+              Remove-Item -LiteralPath $sdk -Recurse -Force
+            }
+            New-Item -ItemType Directory -Force -Path (Split-Path $sdk) | Out-Null
+            git clone https://github.com/steinbergmedia/vst3sdk.git $sdk
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not clone the Steinberg VST3 SDK.'
+            }
+          }
+
+          git -C $sdk submodule update --init --recursive
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not initialize the VST3 SDK submodules.'
+          }
+
+          if (!(Test-Path $required)) {
+            throw "VST3 SDK checkout is incomplete; missing: $required"
+          }
+
+          Write-Host 'Steinberg VST3 SDK is ready.'
+          git -C $sdk submodule status --recursive
 
       - name: Show toolchain
         shell: cmd
