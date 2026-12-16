@@ -7,6 +7,8 @@ import Foundation
 /// every call happens on the main thread.
 public protocol SynthHost: AnyObject {
     func value(_ id: Int) -> Int
+    func isParameterLocked(_ id: Int) -> Bool
+    func toggleParameterLock(_ id: Int) -> Bool
     func beginEdit(_ id: Int)
     func setValue(_ id: Int, _ value: Int)
     func endEdit(_ id: Int)
@@ -133,6 +135,8 @@ final class SynthModel: ObservableObject {
     static let hostParamCount = 100
 
     @Published private(set) var values: [Int]
+    /// Lock state is controller-owned and intentionally independent of patch values.
+    @Published private(set) var lockedParameters: Set<Int>
     @Published private(set) var patchName: String
     @Published private(set) var banks: [PatchBankInfo] = []
     @Published private(set) var libraryRoot = ""
@@ -208,6 +212,7 @@ final class SynthModel: ObservableObject {
     init(host: SynthHost) {
         self.host = host
         values = (0..<Self.hostParamCount).map { host.value($0) }
+        lockedParameters = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
         learnTable = (0..<Self.paramCount).map { host.midiCC($0) }
         patchName = host.patchName
         programChange = host.programChange
@@ -252,6 +257,7 @@ final class SynthModel: ObservableObject {
         if s != serial {
             serial = s
             patchName = host.patchName
+            lockedParameters = Set((0..<Self.hostParamCount).filter { host.isParameterLocked($0) })
             syncProgram()
             syncTheme()
         }
@@ -332,6 +338,19 @@ final class SynthModel: ObservableObject {
         show(id)
     }
     func end(_ id: Int) { host.endEdit(id) }
+
+    func isLocked(_ id: Int) -> Bool { lockedParameters.contains(id) }
+
+    @discardableResult
+    func toggleLock(_ id: Int) -> Bool {
+        guard (0..<Self.hostParamCount).contains(id) else { return false }
+        let locked = host.toggleParameterLock(id)
+        if locked { lockedParameters.insert(id) }
+        else { lockedParameters.remove(id) }
+        flash("\(host.name(id)) \(locked ? "locked" : "unlocked")")
+        return locked
+    }
+
     func setOnce(_ id: Int, _ value: Int) {
         begin(id)
         set(id, value)
