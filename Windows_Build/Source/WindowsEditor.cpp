@@ -1965,7 +1965,7 @@ void WindowsEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
     // Tiny cyan padlock outside the main label area; drawn in the dynamic
     // layer so it follows the live controller lock state without rebuilding
     // the cached panel bitmap.
-    if(c.id>=0 && c.id<=s2::kVolumeParamId && hooks_.isParameterLocked &&
+    if(c.id>=0 && c.id<s2::kParamCount && hooks_.isParameterLocked &&
        hooks_.isParameterLocked(hooks_.ctx,c.id)) {
         const float x=c.x+c.w-5.5f, y=c.y+1.f;
         Pen shackle(p[kDisplayText],1.f);
@@ -2041,7 +2041,7 @@ bool WindowsEditor::toggleParameterLockAt(float x,float y) {
     if(!hooks_.toggleParameterLock) return false;
     for(auto it=controls_.rbegin();it!=controls_.rend();++it) {
         const Control& control=*it;
-        if(control.kind==Kind::Label || control.id<0 || control.id>s2::kVolumeParamId) continue;
+        if(control.kind==Kind::Label || control.id<0 || control.id>=s2::kParamCount) continue;
         if(!bounds(control).Contains(x,y)) continue;
         const bool locked=hooks_.toggleParameterLock(hooks_.ctx,control.id)!=0;
         invalidateParam(control.id);
