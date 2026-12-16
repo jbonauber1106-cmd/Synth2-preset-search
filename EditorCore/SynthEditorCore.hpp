@@ -46,6 +46,9 @@ public:
     // MIDI program change (EngineCore/ProgramChange.hpp): the current bank's
     // values for the DSP, false = not delivered (retried by ResendProgramBank).
     virtual bool ProgramBankChanged(const s2::ProgramBankValues &) { return true; }
+    // A complete lock mask is sent to the audio side when a lock changes and
+    // whenever the controller reconnects to the processor.
+    virtual void ParameterLocksChanged() {}
     virtual void PollProgramChange() {} // wrappers hearing of the DSP's switch by polling (AUv3)
     // Menu > Program change (storage::LoadProgramChange): the DSP plays or
     // ignores program changes; the setter also saves the preference.
@@ -150,6 +153,19 @@ public:
         return s2::FirstProgram(library_.Root(), library_.Factory(), patch, where);
     }
 
+    bool IsParameterLocked(int id) const {
+        return id >= 0 && id < s2::kLockableParamCount && parameterLocks_[size_t(id)] != 0;
+    }
+    bool ToggleParameterLock(int id) {
+        if (id < 0 || id >= s2::kLockableParamCount) return false;
+        uint8_t &locked = parameterLocks_[size_t(id)];
+        locked = locked ? 0 : 1;
+        ParameterLocksChanged();
+        return locked != 0;
+    }
+    const s2::ParameterLockMask &ParameterLockState() const { return parameterLocks_; }
+    void ResendParameterLocks() { ParameterLocksChanged(); }
+
     s2::Sy1Patch CurrentPatch() {
         s2::Sy1Patch p;
         p.name = patchName_;
@@ -172,6 +188,14 @@ public:
         PatchLoading();
         GroupEdit(true);
         for (int i = 0; i < s2::kParamCount; ++i) {
+            // Locks apply only to preset-originated writes. Manual edits and
+            // host automation still go through PerformEdit / the normal DSP path.
+            if (IsParameterLocked(i)) {
+#if defined(_WIN32)
+                loadedPatchValues_[size_t(i)] = s2::ClampValue(i, NativeValue(i));
+#endif
+                continue;
+            }
             BeginEdit(i);
             PerformEdit(i, s2::ClampValue(i, patch.values[i]));
             EndEdit(i);
@@ -179,7 +203,8 @@ public:
         GroupEdit(false);
 #if defined(_WIN32)
         for(int i=0;i<s2::kParamCount;++i)
-            loadedPatchValues_[size_t(i)]=s2::ClampValue(i,patch.values[i]);
+            if(!IsParameterLocked(i))
+                loadedPatchValues_[size_t(i)]=s2::ClampValue(i,patch.values[i]);
 #endif
         patchColor_ = patch.color;
         SetPatchName(patch.name);
@@ -256,6 +281,8 @@ public:
         OxoSynth2Hooks h{};
         h.ctx = this;
         h.getValue = [](void *c, int32_t id) { return id >= 0 && id <= s2::kVolumeParamId ? C(c)->NativeValue(id) : 0; };
+        h.isParameterLocked = [](void *c, int32_t id) { return int32_t(C(c)->IsParameterLocked(id)); };
+        h.toggleParameterLock = [](void *c, int32_t id) { return int32_t(C(c)->ToggleParameterLock(id)); };
         h.beginEdit = [](void *c, int32_t id) { C(c)->BeginEdit(id); };
         h.setValue = [](void *c, int32_t id, int32_t v) {
             if (id >= 0 && id <= s2::kVolumeParamId) C(c)->PerformEdit(id, s2::ClampValue(id, v));
@@ -366,6 +393,7 @@ protected:
     s2::PatchManager library_;
     s2::LibraryProgram program_;
     std::string theme_;
+    s2::ParameterLockMask parameterLocks_{};
 
 private:
     void SetProgram(const s2::LibraryProgram &p) {
