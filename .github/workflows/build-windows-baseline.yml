@@ -1,0 +1,57 @@
+name: Build Synth2+ Windows x64 (baseline)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - preset-search-clean
+    paths:
+      - 'Windows_Build/**'
+      - 'EngineCore/**'
+      - 'EditorCore/**'
+      - 'OxoSynth2VST3/**'
+      - 'Shared/**'
+      - 'third_party/**'
+      - 'build_windows.bat'
+      - '.github/workflows/build-windows-baseline.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 VST3 + storage tests
+    runs-on: windows-2022
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Show toolchain
+        shell: cmd
+        run: |
+          cmake --version
+          git submodule status
+
+      - name: Build plugin and run storage tests
+        shell: cmd
+        run: call build_windows.bat --no-pause
+
+      - name: Upload VST3 bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Synth2plus-Windows-x64-VST3-baseline
+          path: dist/Synth2+.vst3/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log after failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Synth2plus-Windows-build-log
+          path: build/clang-cl/build.log
+          if-no-files-found: ignore
+          retention-days: 14
