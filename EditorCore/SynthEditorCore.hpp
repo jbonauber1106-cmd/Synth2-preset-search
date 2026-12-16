@@ -129,7 +129,10 @@ public:
         const s2::Sy1Patch &p = pcPatches_.patches[size_t(slot)];
         patchColor_ = p.color;
 #if defined(_WIN32)
-        loadedPatchValues_=p.values;
+        for(int i=0;i<s2::kParamCount;++i)
+            loadedPatchValues_[size_t(i)]=IsParameterLocked(i)
+                ? s2::ClampValue(i,NativeValue(i))
+                : s2::ClampValue(i,p.values[size_t(i)]);
 #endif
         SetPatchName(p.name);
         SetProgram({pcRead_, slot});
