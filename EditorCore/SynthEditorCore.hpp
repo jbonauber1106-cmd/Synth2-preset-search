@@ -164,6 +164,11 @@ public:
         return locked != 0;
     }
     const s2::ParameterLockMask &ParameterLockState() const { return parameterLocks_; }
+    void RestoreParameterLocks(const s2::ParameterLockMask &locks) {
+        parameterLocks_ = locks;
+        for (uint8_t &locked : parameterLocks_) locked = locked ? 1 : 0;
+        ParameterLocksChanged();
+    }
     void ResendParameterLocks() { ParameterLocksChanged(); }
 
     s2::Sy1Patch CurrentPatch() {
