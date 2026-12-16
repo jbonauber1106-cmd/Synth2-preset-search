@@ -2935,7 +2935,11 @@ void WindowsEditor::drawBrowser(Graphics& g) {
     if(!writing_) {
         const Color searchSurface=rgb(int(voiceGrid_[winvoice::BrowserBackground]));
         fill(g,searchSurface,203.5f,37.5f,136.f,20.f);
-        roundedOutline(g,blend(searchSurface,p[kHeader],.55f),203.5f,37.5f,136.f,20.f,3.f,.85f);
+        const Color searchBorder=blend(searchSurface,p[kHeaderText],.42f);
+        // Keep the outline just outside the native child HWNDs. WS_CLIPCHILDREN
+        // clips parent painting from the EDIT and clear-button client areas.
+        roundedOutline(g,searchBorder,202.5f,36.5f,139.f,22.f,3.25f,1.2f);
+        // Synth2PresetSearchPatch: clearer visible search outline
     }
     text(g,writing_?L"Write patch":L"Banks",x+7,y+2,135,24,12,p[kHeaderText],true);
     if(writing_) {
