@@ -37,6 +37,8 @@ OXO_TEST(PatchLoadSkipsLockedParametersButManualEditsStillWork) {
 
     OXO_EXPECT(editor.ToggleParameterLock(kFilterFreq));
     OXO_EXPECT(editor.IsParameterLocked(kFilterFreq));
+    OXO_EXPECT(!editor.ToggleParameterLock(kVolumeParamId)); // volume is never part of presets
+    OXO_EXPECT(!editor.IsParameterLocked(kVolumeParamId));
     editor.ApplyPatch(patch);
 
     OXO_EXPECT_EQ(editor.values[size_t(kFilterFreq)], 88);
@@ -75,7 +77,18 @@ OXO_TEST(PluginStateRoundTripsLocksAndKeepsLegacyStateCompatible) {
     OXO_EXPECT_EQ(decoded.parameterLocks[size_t(kOsc1Shape)], uint8_t(0));
     OXO_EXPECT_EQ(decoded.patch.name, std::string("Lock test"));
 
-    // An old state with no lock data restores with every lock cleared.
+    // Version 5 remains readable and still carries the Windows editor width.
+    vst3::PluginState v5;
+    v5.patch = InitPatch();
+    v5.editorWidth = 812;
+    const std::vector<uint8_t> v5Encoded = vst3::EncodeState(v5);
+    OXO_EXPECT_EQ(v5Encoded[4], uint8_t(5));
+    vst3::PluginState v5Decoded;
+    OXO_EXPECT(vst3::DecodeState(v5Encoded.data(), v5Encoded.size(), v5Decoded));
+    OXO_EXPECT_EQ(v5Decoded.editorWidth, uint32_t(812));
+    OXO_EXPECT_EQ(v5Decoded.parameterLocks[size_t(kFilterFreq)], uint8_t(0));
+
+    // An old v4 state with no lock data restores with every lock cleared.
     vst3::PluginState legacy;
     legacy.patch = InitPatch();
     const std::vector<uint8_t> oldEncoded = vst3::EncodeState(legacy);
