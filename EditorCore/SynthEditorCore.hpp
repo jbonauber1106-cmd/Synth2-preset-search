@@ -129,10 +129,10 @@ public:
         const s2::Sy1Patch &p = pcPatches_.patches[size_t(slot)];
         patchColor_ = p.color;
 #if defined(_WIN32)
+        // The reset target is the source preset, even for locked parameters:
+        // a deliberate double-click is a manual edit, not a preset-load write.
         for(int i=0;i<s2::kParamCount;++i)
-            loadedPatchValues_[size_t(i)]=IsParameterLocked(i)
-                ? s2::ClampValue(i,NativeValue(i))
-                : s2::ClampValue(i,p.values[size_t(i)]);
+            loadedPatchValues_[size_t(i)]=s2::ClampValue(i,p.values[size_t(i)]);
 #endif
         SetPatchName(p.name);
         SetProgram({pcRead_, slot});
@@ -198,21 +198,17 @@ public:
         for (int i = 0; i < s2::kParamCount; ++i) {
             // Locks apply only to preset-originated writes. Manual edits and
             // host automation still go through PerformEdit / the normal DSP path.
-            if (IsParameterLocked(i)) {
-#if defined(_WIN32)
-                loadedPatchValues_[size_t(i)] = s2::ClampValue(i, NativeValue(i));
-#endif
-                continue;
-            }
+            if (IsParameterLocked(i)) continue;
             BeginEdit(i);
             PerformEdit(i, s2::ClampValue(i, patch.values[i]));
             EndEdit(i);
         }
         GroupEdit(false);
 #if defined(_WIN32)
+        // Keep the unmodified preset values as double-click / reload targets,
+        // including parameters whose live values were preserved by a lock.
         for(int i=0;i<s2::kParamCount;++i)
-            if(!IsParameterLocked(i))
-                loadedPatchValues_[size_t(i)]=s2::ClampValue(i,patch.values[i]);
+            loadedPatchValues_[size_t(i)]=s2::ClampValue(i,patch.values[i]);
 #endif
         patchColor_ = patch.color;
         SetPatchName(patch.name);
