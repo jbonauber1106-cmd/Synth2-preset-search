@@ -58,6 +58,9 @@ private:
     // the controller); a switch reports its slot on kProgramTokenParamId.
     s2::ProgramMailbox programs_;
     uint32_t programCounter_ = 0;
+    // The UI/controller writes this mask atomically; the audio thread reads
+    // it only when a MIDI program change is actually applied.
+    std::array<std::atomic<uint8_t>, s2::kLockableParamCount> parameterLocks_{};
     std::atomic<bool> programChangeOn_{false}; // menu > Program change ("OxoProgramChangeOn", settings.json)
     uint64_t sentVoices_ = 0; // last voice activity reported (kVoiceStateParamIdBase)
     s2::Synth synth_;
