@@ -128,7 +128,10 @@ private struct ParameterLockable: ViewModifier {
 }
 
 extension View {
-    func learnable(_ model: SynthModel, _ id: Int) -> some View { modifier(Learnable(model: model, id: id)) }
+    func learnable(_ model: SynthModel, _ id: Int) -> some View {
+        modifier(Learnable(model: model, id: id))
+            .modifier(ParameterLockable(model: model, id: id))
+    }
     func parameterLockable(_ model: SynthModel, _ id: Int) -> some View {
         modifier(ParameterLockable(model: model, id: id))
     }
@@ -235,7 +238,6 @@ struct KnobView: View {
                 .frame(height: 12)
         }
         .learnable(model, id)
-        .parameterLockable(model, id)
     }
 }
 
