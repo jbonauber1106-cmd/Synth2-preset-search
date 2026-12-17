@@ -83,12 +83,14 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   `ParamFormat.hpp` (value labels; `DisplayName` = LCD name, effect knobs
   per effect type), `MidiLearn.hpp` (learn table, CC scaling, JSON),
   `PatchLibrary.hpp` (banks, zip reader, import, `PatchManager`),
-  `ProgramChange.hpp` (MIDI program change: current bank snapshot,
-  `RtMailbox`, `SwitchProgram`), `TextEncoding.hpp` (legacy names: Shift-JIS / Windows-1252 → UTF-8),
+  `ProgramChange.hpp` (MIDI program changes: current bank snapshot,
+  `RtMailbox`, `SwitchProgram`, lock-preserving `PreserveLockedParameters`), `TextEncoding.hpp` (legacy names: Shift-JIS / Windows-1252 → UTF-8),
   `Jobs.hpp` (s1ref job format → our engine, WAV writer).
 - `EditorCore/` portable editor services: `OxoSynth2Bridge.h` (C hooks
   between C++ and the Swift editor), `SynthEditorCore.hpp` (base of the
-  VST3 controller and the AUv3 instance), `State.hpp` (state chunk),
+  VST3 controller and AUv3 instance; per-instance locks filter preset writes
+  only), `State.hpp` (state chunk v6 includes locks; older versions remain
+  readable),
   `Storage.hpp` (per-user files, mac library / factory paths), `Trash.hpp`,
   `Json.hpp` (small strict JSON reader), `Settings.hpp` (settings.json:
   independent top-level keys, a save edits only its value in place; Windows
@@ -102,11 +104,12 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   (SDK + AUv2 wrapper with the auwrapper.mm patches, Swift
   static lib `OxoSynth2Editor`, links zlib).
 - `Shared/` — SwiftUI editor used by both formats: `SynthModel.swift`
-  (`SynthHost` protocol + model polling the host at 30 Hz; MIDI learn
-  state, LCD readout, wheel gestures, browser keys), `HooksSynthHost.swift`
-  (the C hooks as a `SynthHost`), `SynthControls.swift` (widgets: KnobView,
-  ToggleButton (LED), CycleButton, Badge, LedRadio, WaveRadio / WaveCycle,
-  ValueDisplay, MenuDisplay, SectionBox, `.learnable` hotspots),
+  (`SynthHost` protocol + model polling the host at 30 Hz; MIDI learn,
+  parameter-lock state, LCD readout, wheel gestures, browser keys),
+  `HooksSynthHost.swift` (the C hooks as a `SynthHost`),
+  `SynthControls.swift` (widgets: KnobView, ToggleButton (LED), CycleButton,
+  Badge, LedRadio, WaveRadio / WaveCycle, ValueDisplay, MenuDisplay,
+  SectionBox, `.learnable` hotspots and right-click lock menus / indicators),
   `SynthPanelView.swift` (the panel on a 770x560 canvas, absolute `.place`
   / `.position` layout, BottomBar = LCD + write / menu),
   `SynthLibraryViews.swift` (browser, write dialog, iPad file actions),
@@ -160,8 +163,9 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   `WindowsTrash.cpp` (Recycle Bin; false where Windows cannot recycle),
   `WindowsStorage.hpp` / `StorageSelection.hpp` (folders, portable mode),
   `WindowsPresetIndex.hpp` (bank index cache, rescanned in the background
-  on every editor / browser open), zoom, `WindowsPrompt.hpp`. The browser
-  is the mac's (no favourites: removed), incl. drag and drop.
+  on every editor / browser open), zoom, `WindowsPrompt.hpp`. The editor
+  supports right-click parameter locks with dynamic lock indicators. The
+  browser is the mac's (no favourites: removed), incl. drag and drop.
   Windows-only code in shared files stays under `#if defined(_WIN32)` /
   `SMTG_OS_WINDOWS`.
 - `docs/images/` — README pictures (`synth2_preview.jpg`).
@@ -388,12 +392,27 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
   "OxoProgramChangeOn"), other open instances keep theirs until reloaded.
   Hooks `programChange` / `setProgramChange`, LCD "program change: on/off".
   Checks: `EngineCoreTests/ProgramChangeTests.cpp`, au_harness.
+- PARAMETER LOCKS: per-instance locks cover IDs 0..98 only (master volume
+  99 is outside every preset). A lock filters preset-originated writes only:
+  `SynthEditorCore::ApplyPatch` skips locked values for .sy1 loads, browser
+  loads and Initialize; MIDI Program Change uses `PreserveLockedParameters`
+  in the VST3 processor / AUv3 render path. Manual edits, host automation and
+  MIDI-learn/modulation remain unrestricted. Project restore deliberately
+  restores the full saved patch plus its lock mask rather than filtering its
+  values. Locks can be toggled with a control's right-click context menu
+  (SwiftUI/macOS + iPad context menu; Win32 right-click); a small padlock
+  marks locked controls. `EngineCoreTests/SynthEditorCoreTests.cpp` checks
+  patch-load filtering/manual edits and state round trips; program-lock
+  preservation is covered in `ProgramChangeTests.cpp`.
 - STATE CHUNK (`EditorCore/State.hpp` `PluginState`; AUv3 fullState key
-  "OXS2" = same bytes): `'OXS2'` + u32 version 4 + u32 master volume + i32
-  program slot + u32 len + bank folder (relative to the library root) +
-  u32 len + theme (the instance's palette, JSON hex map, opaque to C++, ""
-  = never set) + `.sy1` text. v1 / v2 restore at volume 64, no program;
-  v1..v3 no theme.
+  "OXS2" = same bytes): the common v4 header is `'OXS2'` + u32 version +
+  u32 master volume + i32 program slot + u32 len + bank folder (relative to
+  the library root) + u32 len + theme (instance palette, JSON hex map,
+  opaque to C++, "" = never set) + `.sy1` text. v5 adds u32 editor width;
+  v6 adds `kLockableParamCount` bytes of per-instance parameter locks.
+  Zero-lock writers keep emitting v4 / v5 as appropriate. v1 / v2 restore at
+  volume 64, no program; v1..v3 no theme; v1..v5 have no locks and restore
+  with all locks off.
 - STARTUP PROGRAM (Synth1: program 001 of bankfolder0): a fresh instance
   plays the first patch of the first bank holding one (`FirstProgram`,
   scans only up to that bank; the factory bank comes first; VST3 processor
@@ -544,13 +563,16 @@ VERSION: MARKETING_VERSION / CURRENT_PROJECT_VERSION in `Identity.xcconfig`
 ## Editor (behaviour contracts)
 
 - Plumbing: editor → C hooks (`OxoSynth2Bridge.h`) → `SynthEditorCore`
-  (patch name / serial, patch files, library, `MakeHooks`; subclassed by
-  the VST3 controller and the AUv3 instance); Swift side `HooksSynthHost`.
-  A patch load = begin/perform/endEdit on all 99 params (host-visible)
-  inside one group edit (`SynthEditorCore::GroupEdit`: one undo step in
-  hosts implementing IComponentHandler2; AU hosts may still record 99
-  steps, no AU equivalent) + `OxoPatchName` message (the processor keeps the name for the state
-  chunk); `patchSerial` tells the UI to refresh. Before its edits a load
+  (patch name / serial, patch files, library, parameter locks, `MakeHooks`;
+  subclassed by the VST3 controller and AUv3 instance); Swift side
+  `HooksSynthHost`. A patch load sends begin/perform/endEdit only for
+  unlocked params (host-visible) inside one group edit
+  (`SynthEditorCore::GroupEdit`: one undo step in hosts implementing
+  IComponentHandler2; AU hosts may still record multiple steps, no AU
+  equivalent) + `OxoPatchName` message (processor keeps the name for the
+  state chunk); `patchSerial` tells the UI to refresh. Locked values remain
+  live, but source preset values remain Windows double-click/reload targets.
+  Manual edits are never rejected by the lock mask. Before its edits, a load
   calls `PatchLoading()` (VST3 message "OxoPatchLoad", AUv3 atomic; host
   setState / fullState too) → `Synth::ClearDelay`: the delay's echoes fade
   out (15 ms), the line empties (O(1) age check, no fill), its input fades

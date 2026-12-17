@@ -1962,6 +1962,18 @@ void WindowsEditor::drawControlStatic(Graphics& g,const Control& c) {
 
 void WindowsEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered) {
     const auto& p=colors_;
+    // Tiny cyan padlock outside the main label area; drawn in the dynamic
+    // layer so it follows the live controller lock state without rebuilding
+    // the cached panel bitmap.
+    if(c.id>=0 && c.id<s2::kParamCount && hooks_.isParameterLocked &&
+       hooks_.isParameterLocked(hooks_.ctx,c.id)) {
+        const float x=c.x+c.w-5.5f, y=c.y+1.f;
+        Pen shackle(p[kDisplayText],1.f);
+        g.DrawArc(&shackle,x+1.f,y,4.f,4.f,180.f,180.f);
+        roundedFill(g,p[kDisplayText],x,y+3.f,6.f,5.f,1.f);
+        SolidBrush keyhole(p[kButton]);
+        g.FillEllipse(&keyhole,x+2.5f,y+4.f,1.2f,1.2f);
+    }
     switch(c.kind) {
     case Kind::Label:
         return;
@@ -2023,6 +2035,21 @@ void WindowsEditor::drawControlDynamic(Graphics& g,const Control& c,bool hovered
         drawWave(g,c);
         return;
     }
+}
+
+bool WindowsEditor::toggleParameterLockAt(float x,float y) {
+    if(!hooks_.toggleParameterLock) return false;
+    for(auto it=controls_.rbegin();it!=controls_.rend();++it) {
+        const Control& control=*it;
+        if(control.kind==Kind::Label || control.id<0 || control.id>=s2::kParamCount) continue;
+        if(!bounds(control).Contains(x,y)) continue;
+        const bool locked=hooks_.toggleParameterLock(hooks_.ctx,control.id)!=0;
+        invalidateParam(control.id);
+        const std::wstring label=toWide(hooks_.paramName ? hooks_.paramName(hooks_.ctx,control.id) : "parameter");
+        flash(std::wstring(locked?L"LOCKED: ":L"UNLOCKED: ")+label);
+        return true;
+    }
+    return false;
 }
 
 void WindowsEditor::drawWave(Graphics& g,const Control& c) {
@@ -4623,7 +4650,9 @@ LRESULT WindowsEditor::windowMessage(UINT msg,WPARAM wp,LPARAM lp) {
         POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
         if(p.x!=-1 || p.y!=-1) { // -1, -1 = from the keyboard
             POINT client=p;ScreenToClient(window_,&client);
-            if(!layoutEditing_ && showLibraryMenu(float(client.x)/sx,float(client.y)/sy,p.x,p.y)) return 0;
+            const float x=float(client.x)/sx, y=float(client.y)/sy;
+            if(!layoutEditing_ && !browser_ && toggleParameterLockAt(x,y)) return 0;
+            if(!layoutEditing_ && showLibraryMenu(x,y,p.x,p.y)) return 0;
         }
         showMainMenu(p.x,p.y);return 0;
     }

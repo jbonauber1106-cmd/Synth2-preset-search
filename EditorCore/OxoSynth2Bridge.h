@@ -16,6 +16,8 @@ extern "C" {
 typedef struct OxoSynth2Hooks {
     void *ctx;
     int32_t (*getValue)(void *ctx, int32_t id);                // native value
+    int32_t (*isParameterLocked)(void *ctx, int32_t id);
+    int32_t (*toggleParameterLock)(void *ctx, int32_t id);      // returns the new lock state
     void (*beginEdit)(void *ctx, int32_t id);
     void (*setValue)(void *ctx, int32_t id, int32_t value);    // host-visible edit
     void (*endEdit)(void *ctx, int32_t id);

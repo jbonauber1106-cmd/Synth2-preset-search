@@ -79,6 +79,13 @@ public:
         programs_.Publish(std::make_unique<s2::ProgramBankValues>(values));
         return true;
     }
+    // This AUv3 instance owns both the editor model and the render thread;
+    // publish lock changes atomically without putting a guard in Automate().
+    void ParameterLocksChanged() override {
+        const auto &locks = ParameterLockState();
+        for (int i = 0; i < s2::kLockableParamCount; ++i)
+            parameterLocks_[size_t(i)].store(locks[size_t(i)] ? 1 : 0, std::memory_order_release);
+    }
     bool ProgramChangeOn() override { return programChangeOn_.load(std::memory_order_relaxed); }
     void SetProgramChangeOn(bool on) override {
         if (on == ProgramChangeOn()) return;
@@ -107,7 +114,13 @@ public:
 
     std::vector<uint8_t> EncodeState() {
         PollProgramChange(); // the session keeps a program the render switched to
-        return vst3::EncodeState({CurrentPatch(), volume_.load(), Program(), Theme()});
+        vst3::PluginState state;
+        state.patch = CurrentPatch();
+        state.volume = volume_.load();
+        state.program = Program();
+        state.theme = Theme();
+        state.parameterLocks = ParameterLockState();
+        return vst3::EncodeState(state);
     }
     bool RestoreState(const uint8_t *data, size_t size) {
         vst3::PluginState st;
@@ -115,6 +128,7 @@ public:
         const s2::Sy1Patch &p = st.patch;
         PatchLoading();
         SetFromHost(s2::kVolumeParamId, st.volume);
+        RestoreParameterLocks(st.parameterLocks);
         for (int i = 0; i < s2::kParamCount; ++i) SetFromHost(i, p.values[size_t(i)]);
         RestoredTheme(st.theme);
         RestoredPatch(p.name, p.color, st.program);
@@ -208,9 +222,23 @@ private:
     // ProgramChange.hpp), the UI side follows on its next poll.
     void ProgramChange(int program) {
         if (!programChangeOn_.load(std::memory_order_relaxed)) return;
-        const s2::PatchValues *v = s2::SwitchProgram(synth_, programs_.Current(), program);
-        if (!v) return;
-        for (int p = 0; p < s2::kParamCount; ++p) values_[size_t(p)].store((*v)[size_t(p)], std::memory_order_relaxed);
+        const s2::ProgramBankValues *bank = programs_.Current();
+        if (!bank || program < 0 || program >= s2::kBankSlots || !bank->present[size_t(program)]) return;
+
+        s2::PatchValues current{};
+        s2::ParameterLockMask locks{};
+        for (int p = 0; p < s2::kParamCount; ++p)
+            current[size_t(p)] = values_[size_t(p)].load(std::memory_order_relaxed);
+        for (int p = 0; p < s2::kLockableParamCount; ++p)
+            locks[size_t(p)] = parameterLocks_[size_t(p)].load(std::memory_order_acquire);
+
+        const s2::PatchValues applied =
+            s2::PreserveLockedParameters(bank->values[size_t(program)], current, locks);
+        synth_.ClearDelay();
+        synth_.BeginPatchChange();
+        synth_.SetPatch(applied);
+        for (int p = 0; p < s2::kParamCount; ++p)
+            values_[size_t(p)].store(applied[size_t(p)], std::memory_order_relaxed);
         programCounter_ = (programCounter_ + 1) & 0x1FFF;
         programToken_.store(int32_t((programCounter_ << 7) | uint32_t(program)), std::memory_order_release);
     }
@@ -219,6 +247,7 @@ private:
     std::array<std::atomic<int32_t>, s2::kParamCount> values_;
     std::array<std::atomic<uint64_t>, 2> dirty_;
     std::array<std::atomic<int>, s2::kParamCount> learnCc_;
+    std::array<std::atomic<uint8_t>, s2::kLockableParamCount> parameterLocks_{};
     std::atomic<int32_t> lastCc_{0};
     std::atomic<uint64_t> voices_{0};
     std::atomic<int32_t> volume_{s2::kVolumeParam.def}; // master volume: state chunk, not the patch

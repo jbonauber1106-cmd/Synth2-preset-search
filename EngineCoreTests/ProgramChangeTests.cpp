@@ -85,3 +85,21 @@ OXO_TEST(ProgramChangeSwitchesTheEngine) {
     OXO_EXPECT(!synth.PatchChanging());
     OXO_EXPECT_EQ(synth.Param(kFilterFreq), 17);
 }
+
+
+// Program changes use the live value of every locked parameter, not the
+// value captured when the bank snapshot was prepared.
+OXO_TEST(ProgramChangePreservesLockedParameters) {
+    PatchValues preset{};
+    PatchValues current{};
+    ParameterLockMask locks{};
+    preset[kFilterFreq] = 12;
+    current[kFilterFreq] = 91;
+    preset[kAmpAttack] = 23;
+    current[kAmpAttack] = 77;
+    locks[size_t(kFilterFreq)] = 1;
+
+    const PatchValues merged = PreserveLockedParameters(preset, current, locks);
+    OXO_EXPECT_EQ(merged[size_t(kFilterFreq)], 91);
+    OXO_EXPECT_EQ(merged[size_t(kAmpAttack)], 23);
+}

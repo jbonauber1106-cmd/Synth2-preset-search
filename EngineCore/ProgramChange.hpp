@@ -90,6 +90,17 @@ private:
 
 using ProgramMailbox = RtMailbox<ProgramBankValues>;
 
+// Apply the same per-instance locks to MIDI program changes as the editor
+// applies to file / bank loads. Master volume is not part of PatchValues or
+// this lock mask: presets never touch it.
+inline PatchValues PreserveLockedParameters(const PatchValues &preset, const PatchValues &current,
+                                            const ParameterLockMask &locks) {
+    PatchValues result = preset;
+    for (int i = 0; i < kParamCount; ++i)
+        if (locks[size_t(i)] != 0) result[size_t(i)] = current[size_t(i)];
+    return result;
+}
+
 // Audio thread: `synth` switches to `program` of `bank` like a browser load
 // (the delay empties, the patch lands at silence, notes keep playing).
 // Returns the values now playing, nullptr = no such patch (ignored).
