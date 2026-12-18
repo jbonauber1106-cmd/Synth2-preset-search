@@ -11,6 +11,7 @@
 #include "WindowsPresetColours.hpp"
 #include "WindowsPrompt.hpp"
 #include "WindowsManualPaths.hpp"
+#include "WindowsEffectConfigSlots.hpp"
 #include "WindowsPresetSlotOrder.hpp"
 #include <shellapi.h>
 #include <shlwapi.h>
@@ -1901,6 +1902,152 @@ void WindowsEditor::drawChrome(Graphics& g,int id,bool hovered) {
     }
 }
 
+Gdiplus::RectF WindowsEditor::effectConfigActionRect(int action) const {
+    if(action<0 || action>=8) return {0,0,0,0};
+    static constexpr SectionId sections[] = {
+        SectionId::Effect, SectionId::Delay, SectionId::Chorus, SectionId::Lfo
+    };
+    const auto& section=sectionLayout(sections[action/2]);
+    const float right=section.x+section.w;
+    return RectF(right-(action%2==0?42.f:21.f),section.y+1.5f,18.f,13.f);
+}
+
+int WindowsEditor::effectConfigActionAt(float x,float y) const {
+    if(browser_ || layoutEditing_ || midiLearn_) return -1;
+    for(int action=0;action<8;++action) {
+        const auto r=effectConfigActionRect(action);
+        if(x>=r.X && x<r.X+r.Width && y>=r.Y && y<r.Y+r.Height) return action;
+    }
+    return -1;
+}
+
+void WindowsEditor::drawEffectConfigButton(Graphics& g,int action,bool hovered) {
+    if(action<0 || action>=8) return;
+    const auto r=effectConfigActionRect(action);
+    darkButton(g,colors_[kButton],r.X,r.Y,r.Width,r.Height,hovered);
+    const Color ink=colors_[kHeaderText];
+    Pen glyph(ink,1.15f);
+    glyph.SetStartCap(LineCapRound);
+    glyph.SetEndCap(LineCapRound);
+    glyph.SetLineJoin(LineJoinRound);
+    const float cx=r.X+r.Width*.5f;
+    if(action%2==0) {
+        // Compact floppy-disk glyph.
+        g.DrawRectangle(&glyph,r.X+5.f,r.Y+2.f,8.f,8.f);
+        g.DrawLine(&glyph,r.X+7.f,r.Y+2.f,r.X+7.f,r.Y+5.f);
+        g.DrawLine(&glyph,r.X+11.f,r.Y+2.f,r.X+11.f,r.Y+5.f);
+        g.DrawRectangle(&glyph,r.X+7.f,r.Y+7.f,4.f,3.f);
+    } else {
+        // Down arrow dropping into a shallow tray.
+        g.DrawLine(&glyph,cx,r.Y+2.f,cx,r.Y+8.f);
+        g.DrawLine(&glyph,cx-2.5f,r.Y+5.5f,cx,r.Y+8.f);
+        g.DrawLine(&glyph,cx+2.5f,r.Y+5.5f,cx,r.Y+8.f);
+        g.DrawLine(&glyph,r.X+4.5f,r.Y+9.f,r.X+4.5f,r.Y+11.f);
+        g.DrawLine(&glyph,r.X+4.5f,r.Y+11.f,r.X+13.5f,r.Y+11.f);
+        g.DrawLine(&glyph,r.X+13.5f,r.Y+11.f,r.X+13.5f,r.Y+9.f);
+    }
+}
+
+void WindowsEditor::showEffectConfigMenu(int action,int screenX,int screenY) {
+    if(action<0 || action>=8) return;
+    static constexpr const char* keys[]={"FX","TD","CH","LFO"};
+    static const std::wstring names[]={L"Effect",L"Tempo Delay",L"Chorus",L"LFO"};
+    static const std::vector<int> ids[]={
+        {77,78,79,80,81},
+        {35,36,37,65,82,83,98},
+        {52,53,54,55,56,64,66},
+        {41,42,43,44,46,47,48,49,57,58,67,68,69,70}
+    };
+    const int section=action/2;
+    const bool saving=(action%2)==0;
+    const auto file=storage::Root()/wineffectslots::kFileName;
+    HMENU menu=CreatePopupMenu();
+    if(!menu) return;
+    for(int slot=1;slot<=wineffectslots::kSlotCount;++slot) {
+        const bool occupied=wineffectslots::HasSlot(file,keys[section],slot,ids[section]);
+        std::wstring caption=L"Slot "+std::to_wstring(slot);
+        UINT flags=MF_STRING;
+        if(saving && occupied) caption+=L"  (saved)";
+        if(!saving && !occupied) {caption+=L"  (empty)";flags|=MF_GRAYED;}
+        AppendMenuW(menu,flags,UINT_PTR(6100+slot),caption.c_str());
+    }
+    const int selected=int(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,
+                                          screenX,screenY,0,window_,nullptr));
+    DestroyMenu(menu);
+    if(selected<6101 || selected>6105) return;
+    const int slot=selected-6100;
+    if(saving && wineffectslots::HasSlot(file,keys[section],slot,ids[section])) {
+        const std::wstring prompt=L"Replace "+names[section]+L" configuration in Slot "+
+                                  std::to_wstring(slot)+L"?";
+        if(MessageBoxW(window_,prompt.c_str(),L"Synth2+ Effect Config",
+                       MB_YESNO|MB_ICONWARNING)!=IDYES) return;
+    }
+    if(saving) saveEffectConfig(section,slot);
+    else loadEffectConfig(section,slot);
+}
+
+void WindowsEditor::saveEffectConfig(int sectionIndex,int slot) {
+    static constexpr const char* keys[]={"FX","TD","CH","LFO"};
+    static const std::wstring names[]={L"Effect",L"Tempo Delay",L"Chorus",L"LFO"};
+    static const std::vector<int> ids[]={
+        {77,78,79,80,81},
+        {35,36,37,65,82,83,98},
+        {52,53,54,55,56,64,66},
+        {41,42,43,44,46,47,48,49,57,58,67,68,69,70}
+    };
+    if(sectionIndex<0 || sectionIndex>=4 || slot<1 || slot>5 || !hooks_.paramInfo) return;
+    std::vector<int> values;
+    values.reserve(ids[sectionIndex].size());
+    for(const int id:ids[sectionIndex]) {
+        int low=0,high=127,def=0;
+        hooks_.paramInfo(hooks_.ctx,id,&low,&high,&def);
+        values.push_back(std::clamp(value(id),low,high));
+    }
+    const auto file=storage::Root()/wineffectslots::kFileName;
+    if(!wineffectslots::SaveSlot(file,keys[sectionIndex],slot,ids[sectionIndex],values)) {
+        MessageBoxW(window_,L"Could not save this effect configuration. Check the Synth2 data folder permissions.",
+                    L"Synth2+ Effect Config",MB_OK|MB_ICONERROR);
+        return;
+    }
+    flash(names[sectionIndex]+L" config saved to Slot "+std::to_wstring(slot));
+}
+
+void WindowsEditor::loadEffectConfig(int sectionIndex,int slot) {
+    static constexpr const char* keys[]={"FX","TD","CH","LFO"};
+    static const std::wstring names[]={L"Effect",L"Tempo Delay",L"Chorus",L"LFO"};
+    static const std::vector<int> ids[]={
+        {77,78,79,80,81},
+        {35,36,37,65,82,83,98},
+        {52,53,54,55,56,64,66},
+        {41,42,43,44,46,47,48,49,57,58,67,68,69,70}
+    };
+    if(sectionIndex<0 || sectionIndex>=4 || slot<1 || slot>5 ||
+       !controller_ || !hooks_.paramInfo || !hooks_.beginEdit || !hooks_.setValue || !hooks_.endEdit)
+        return;
+    std::vector<int> values;
+    const auto file=storage::Root()/wineffectslots::kFileName;
+    if(!wineffectslots::ReadSlot(file,keys[sectionIndex],slot,ids[sectionIndex],values) ||
+       values.size()!=ids[sectionIndex].size()) {
+        flash(L"No saved config in Slot "+std::to_wstring(slot),1800);
+        return;
+    }
+
+    controller_->GroupEdit(true);
+    for(size_t i=0;i<ids[sectionIndex].size();++i) {
+        const int id=ids[sectionIndex][i];
+        int low=0,high=127,def=0;
+        hooks_.paramInfo(hooks_.ctx,id,&low,&high,&def);
+        const int next=std::clamp(values[i],low,high);
+        if(next==value(id)) continue;
+        hooks_.beginEdit(hooks_.ctx,id);
+        hooks_.setValue(hooks_.ctx,id,next);
+        hooks_.endEdit(hooks_.ctx,id);
+        valueChanged(id);
+    }
+    controller_->GroupEdit(false);
+    flash(names[sectionIndex]+L" config loaded from Slot "+std::to_wstring(slot));
+}
+
 void WindowsEditor::drawControlStatic(Graphics& g,const Control& c) {
     const auto& p=colors_;
     switch(c.kind) {
@@ -2149,13 +2296,19 @@ void WindowsEditor::drawStatic(Graphics& g) {
     roundedFill(g,rgb(int(voiceGrid_[winvoice::VersionDisplay])),versionLeft_,5,boxWidth,20,3.f);
     roundedOutline(g,rgb(0x101010),versionLeft_,5,boxWidth,20,3.f);
     text(g,version,versionLeft_+3,6,boxWidth-6,18,10,rgb(0xFFFFFF),true,true);
-    for(const auto& sec:sectionLayouts_) {
+    for(size_t i=0;i<sectionLayouts_.size();++i) {
+        const auto& sec=sectionLayouts_[i];
         // Header fill meets the section border exactly, with no one-pixel
         // panel-colour gutter between the title band and its outline.
         fill(g,p[kHeader],sec.x,sec.y,sec.w,16.f);
         stroke(g,muted(p[kHeader],.6f),sec.x,sec.y,sec.w,sec.h);
-        text(g,sec.title,sec.x+5,sec.y+1.f,sec.w-10,16,12,p[kHeaderText],true);
+        const bool hasConfigActions=i==size_t(SectionId::Lfo) || i==size_t(SectionId::Effect) ||
+                                    i==size_t(SectionId::Delay) || i==size_t(SectionId::Chorus);
+        text(g,sec.title,sec.x+5,sec.y+1.f,sec.w-(hasConfigActions?48.f:10.f),16,12,p[kHeaderText],true);
     }
+    // SAVE (floppy) and LOAD (arrow-to-tray) live in the header of only the
+    // four sections that own reusable configuration slots.
+    for(int action=0;action<8;++action) drawEffectConfigButton(g,action,false);
     Pen div(muted(p[kHeader],.45f),.8f);
     for(const auto& separator:separatorLayouts_) {
         const auto& sec=sectionLayout(separator.owner);
@@ -2194,6 +2347,9 @@ void WindowsEditor::drawDynamic(Graphics& g) {
     }
     if(midiLearn_ && !browser_) drawLearn(g);
     if(layoutEditing_ && !browser_) drawLayoutGuides(g);
+    if(hoveredEffectConfigAction_>=0 &&
+       visible(effectConfigActionRect(hoveredEffectConfigAction_)))
+        drawEffectConfigButton(g,hoveredEffectConfigAction_,true);
     for(const int id:{17,3,4,5,6,16})
         if(hoveredChrome_==id) drawChrome(g,id,true);
     if(visible(kLcdRect)) {
@@ -3646,6 +3802,14 @@ void WindowsEditor::updateHover(float x,float y) {
             }
         }
     }
+    const int nextEffectAction=effectConfigActionAt(x,y);
+    if(nextEffectAction!=hoveredEffectConfigAction_) {
+        if(hoveredEffectConfigAction_>=0)
+            invalidate(effectConfigActionRect(hoveredEffectConfigAction_));
+        hoveredEffectConfigAction_=nextEffectAction;
+        if(hoveredEffectConfigAction_>=0)
+            invalidate(effectConfigActionRect(hoveredEffectConfigAction_));
+    }
     hoverChanged(nextControl,nextChrome,nextParam);
 }
 
@@ -3691,6 +3855,13 @@ void WindowsEditor::mouseDown(float x,float y,bool doubleClick) {
     if(isVersionBox(x,y)) {showAbout();return;}
     if(layoutEditing_ && y>=34.f && y<478.f && x>=6.f && x<764.f) {
         beginLayoutDrag(x,y);return;
+    }
+    if(!browser_ && !midiLearn_) {
+        if(const int action=effectConfigActionAt(x,y);action>=0) {
+            POINT screen{};GetCursorPos(&screen);
+            showEffectConfigMenu(action,screen.x,screen.y);
+            return;
+        }
     }
     // Route to the browser only inside the browser's actual visible bounds.
     // Header controls and the bottom strip keep their normal mouse actions.
@@ -4589,6 +4760,7 @@ LRESULT WindowsEditor::windowMessage(UINT msg,WPARAM wp,LPARAM lp) {
                 }
             }
             if(hoveredChrome_!=0 || hoveredControl_>=0 || isVersionBox(dx,dy) ||
+               effectConfigActionAt(dx,dy)>=0 ||
                (dx>=8.f && dx<230.f && dy>=2.f && dy<31.f) ||
                (midiLearn_ && !browser_ && learnHit(dx,dy)>=0)) {
                 SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;
