@@ -6,11 +6,96 @@
 
 #include "Sy1Codec.hpp"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace oxo::s2 {
+
+// Estimate the sustained tonal balance from the filter and output EQ controls.
+// This is deliberately conservative: it is not a spectral analysis, and it
+// does not try to summarize oscillator waveforms or every modulation source.
+inline std::string_view PresetToneTag(const Sy1Patch &patch) {
+    const auto &v = patch.values;
+    int score = 0;
+    int filterScore = 0;
+    int eqToneScore = 0;
+    bool filterEvidence = false;
+    bool eqToneEvidence = false;
+
+    const int filterType = v[kFilterType];
+
+    // Types 0/1/4 are low-pass, 2 is high-pass, 3 is band-pass, and 5 is
+    // notch. A notch removes a band rather than tilting the whole spectrum,
+    // so it is not enough by itself to call a patch warm or bright.
+    // Strong resonance can make the cutoff peak dominate; velocity-switched
+    // filter envelopes also make one static cutoff estimate unreliable.
+    if (filterType >= 0 && filterType <= 4 && v[kFilterRes] < 104 &&
+        v[kFilterVelSwitch] == 0) {
+        const double base = std::clamp(double(v[kFilterFreq]), 0.0, 127.0);
+        const double envDepth = (v[kFilterAmount] - 64) * 1.984;
+        const double low = base - 2.1;
+        const double target = std::clamp(base + envDepth, -2.0, 125.0);
+        const double sustain = std::clamp(v[kFilterSustain] / 127.0, 0.0, 1.0);
+
+        // The envelope moves from base - 2.1 to its target. Use the sustain
+        // point as the long-term estimate; attack/decay transients are not
+        // represented by a single descriptive word.
+        const double sustainedCutoff = low + (target - low) * sustain;
+
+        if (filterType == 2) {
+            // A low high-pass cutoff mostly trims sub-bass; only a high
+            // cutoff gives a clear, broad shift toward a thinner/brighter tone.
+            if (sustainedCutoff >= 85.0) filterScore = 2;
+        } else {
+            // Low-pass and band-pass centre/cutoff positions move the
+            // emphasized region in the expected low-to-high direction.
+            if (sustainedCutoff <= 42.0) filterScore = -2;
+            else if (sustainedCutoff >= 85.0) filterScore = 2;
+        }
+
+        score += filterScore;
+        filterEvidence = true;
+    }
+
+    // The always-on EQ tone stage is a low-pass up to 64 (64 = 22 kHz),
+    // then a high-pass above 64. Only extreme settings are strong enough to
+    // override the more local filter estimate.
+    if (v[kEqTone] <= 32) {
+        eqToneScore = -2;
+        eqToneEvidence = true;
+    } else if (v[kEqTone] >= 110) {
+        eqToneScore = 2;
+        eqToneEvidence = true;
+    }
+    score += eqToneScore;
+
+    // A strong peak-EQ move can gently reinforce the estimate, but it is
+    // intentionally weaker than the main filter / EQ-tone stages.
+    const int eqDelta = v[kEqLevel] - 64;
+    const int eqStrength = eqDelta < 0 ? -eqDelta : eqDelta;
+    if (eqStrength >= 24) {
+        if (v[kEqFreq] >= 90) score += eqDelta > 0 ? 1 : -1;
+        else if (v[kEqFreq] <= 35) score += eqDelta > 0 ? -1 : 1;
+    }
+
+    // Filter saturation is applied after the filter and adds harmonics.
+    // Soften a warm-only inference at high drive; do not call saturation
+    // alone "bright".
+    if (filterEvidence && v[kFilterSat] >= 96 && score < 0) ++score;
+
+    // A strong low-pass filter and strong high-pass EQ (or vice versa) are
+    // genuinely conflicting clues, not evidence for a neutral middle.
+    if ((filterScore <= -2 && eqToneScore >= 2) ||
+        (filterScore >= 2 && eqToneScore <= -2))
+        return {};
+
+    if (score <= -2) return "Warm";
+    if (score >= 2) return "Bright";
+    if (filterEvidence || eqToneEvidence) return "Neutral";
+    return {};
+}
 
 inline std::string PresetMetadata(const Sy1Patch &patch) {
     const auto &v = patch.values;
@@ -48,15 +133,8 @@ inline std::string PresetMetadata(const Sy1Patch &patch) {
     if (v[kEffectOn] != 0 || v[kDelayOn] != 0 || v[kChorusOn] != 0)
         tags.emplace_back("Effects");
 
-    // Synth1's filter frequency is the cutoff control. Across its low-pass,
-    // high-pass and band-pass modes, the higher setting shifts the effective
-    // pass region upward; use broad thirds of the native 0..127 knob range.
-    // The fork's notch mode removes a band rather than tilting the spectrum,
-    // so do not infer Warm / Bright from its centre frequency alone.
-    if (v[kFilterType] == 5) tags.emplace_back("Neutral");
-    else if (v[kFilterFreq] <= 42) tags.emplace_back("Warm");
-    else if (v[kFilterFreq] >= 85) tags.emplace_back("Bright");
-    else tags.emplace_back("Neutral");
+    const std::string_view tone = PresetToneTag(patch);
+    if (!tone.empty()) tags.emplace_back(tone);
 
     std::string result;
     for (const auto tag : tags) {
