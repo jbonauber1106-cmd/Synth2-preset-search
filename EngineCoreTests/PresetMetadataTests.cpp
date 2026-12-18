@@ -39,3 +39,16 @@ OXO_TEST(PresetMetadataIdentifiesPlayingCharacteristics) {
     patch.values[kSubGain] = 20;
     OXO_EXPECT(PresetMetadata(patch).find("Single pitch") == std::string::npos);
 }
+
+
+OXO_TEST(PresetMetadataClassifiesFilterTone) {
+    Sy1Patch patch;
+    patch.values[kFilterFreq] = 20;
+    OXO_EXPECT(PresetMetadata(patch).find("Warm") != std::string::npos);
+
+    patch.values[kFilterFreq] = 64;
+    OXO_EXPECT(PresetMetadata(patch).find("Neutral") != std::string::npos);
+
+    patch.values[kFilterFreq] = 110;
+    OXO_EXPECT(PresetMetadata(patch).find("Bright") != std::string::npos);
+}
