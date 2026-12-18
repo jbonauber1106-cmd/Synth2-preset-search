@@ -2287,6 +2287,12 @@ void WindowsEditor::refreshBanks() {
             if(const auto* v=item.Find("readOnly")) b.readOnly=v->type==json::Value::Type::Bool && v->boolean;
             if(const auto* v=item.Find("slots"); v && v->type==json::Value::Type::Array)
                 for(const auto& slot:v->array) b.slots.push_back(slot.IsString() ? slot.string : std::string());
+            b.slotMetadata.resize(b.slots.size());
+            if(const auto* v=item.Find("metadata"); v && v->type==json::Value::Type::Array) {
+                const size_t n=std::min(b.slotMetadata.size(),v->array.size());
+                for(size_t i=0;i<n;++i)
+                    if(v->array[i].IsString()) b.slotMetadata[i]=v->array[i].string;
+            }
             scanned.push_back(std::move(b));
         }
     }
@@ -2343,8 +2349,7 @@ void WindowsEditor::refreshBanks() {
     bankScroll_=std::clamp(bankScroll_,0,std::max(0,bankRowCount()-20));
     rebuildSearchResults();
     if(searchActive()) {
-        const int rows=std::max(1,(int(searchResults_.size())+3)/4);
-        slotScroll_=std::clamp(slotScroll_,0,std::max(0,rows-20));
+        slotScroll_=std::clamp(slotScroll_,0,std::max(0,int(searchResults_.size())-20));
     }
     repaint();
 }
@@ -2400,8 +2405,7 @@ void WindowsEditor::scrollSlotIntoView(int bank,int slot) {
     if(count<=0) return;
     const int display=slotDisplayPosition(bank,slot);
     if(display<0) return;
-    const int rows=std::max(1,(count+3)/4);
-    const int row=display%rows; // browser is column-major
+    const int row=display; // one preset per row
     if(row<slotScroll_) slotScroll_=row;
     else if(row>=slotScroll_+20) slotScroll_=row-19;
 }
@@ -2558,13 +2562,8 @@ int WindowsEditor::slotAt(float x,float y) const {
     else if(!writing_ && selectedBank_==kFavouritesBank) count=int(favourites_.size());
     else if(selectedBank_>=0 && selectedBank_<int(banks_.size())) count=int(banks_[size_t(selectedBank_)].slots.size());
     if(count<=0) return -1;
-    const bool favouriteView=!writing_ && selectedBank_==kFavouritesBank;
-    const int rows=std::max(1,(count+3)/4);
-    const int row=slotScroll_+int((y-64)/20);
-    if(row>=rows) return -1; // below a short grid, not the next column
-    const int col=std::clamp(int((x-204)/138.5f),0,3);
-    const int index=col*rows+row;
-    if(index>=count) return -1;
+    const int index=slotScroll_+int((y-64)/20);
+    if(index>=count) return -1; // one preset per row; unused space to the right is inert
     // Search result indices are display-only; browserClick resolves them
     // through searchResults_ before loading the original bank/slot.
     if(searchView) return index;
@@ -3029,31 +3028,27 @@ void WindowsEditor::drawBrowser(Graphics& g) {
             text(g,L"Try a shorter or different search.",220,112,490,20,10,p[kDisplayText]);
             return;
         }
-        const int rows=std::max(1,(count+3)/4);
         for(int rr=0;rr<20;rr++) {
-            const int row=rr+slotScroll_;
-            if(row>=rows) break;
-            for(int col=0;col<4;col++) {
-                const int index=col*rows+row;
-                if(index>=count) continue;
-                const auto& hit=searchResults_[size_t(index)];
-                if(hit.bank<0 || hit.bank>=int(banks_.size())) continue;
-                const auto& bank=banks_[size_t(hit.bank)];
-                if(hit.slot<0 || hit.slot>=int(bank.slots.size())) continue;
-                const std::string& name=bank.slots[size_t(hit.slot)];
-                if(name.empty()) continue;
-                const float x0=204.f+float(col)*138.5f;
-                const float y0=65.f+float(rr)*20.f;
-                const bool selected=hit.bank==selectedBank_ && hit.slot==selectedSlot_;
-                const bool favourited=isFavourite(hit.bank,hit.slot);
-                fill(g,selected?selectionFill:browserBackground,x0,y0,136.f,18.f);
-                const Color nameInk=selected?selectionInk:
-                    !presetTextColours_ && favourited ? rgb(0x56E496) : presetNameInk(hit.bank,hit.slot);
-                // Keep search results clean: show only the preset name, not its bank,
-                // folder path, or internal slot number.
-                text(g,toWide(name.c_str()),x0+4,y0+2,128.f,14.f,10.0f,
-                     nameInk,false,false,true);
-            }
+            const int index=rr+slotScroll_;
+            if(index>=count) break;
+            const auto& hit=searchResults_[size_t(index)];
+            if(hit.bank<0 || hit.bank>=int(banks_.size())) continue;
+            const auto& bank=banks_[size_t(hit.bank)];
+            if(hit.slot<0 || hit.slot>=int(bank.slots.size())) continue;
+            const std::string& name=bank.slots[size_t(hit.slot)];
+            if(name.empty()) continue;
+            const float x0=204.f;
+            const float y0=65.f+float(rr)*20.f;
+            const bool selected=hit.bank==selectedBank_ && hit.slot==selectedSlot_;
+            const bool favourited=isFavourite(hit.bank,hit.slot);
+            fill(g,selected?selectionFill:browserBackground,x0,y0,550.f,18.f);
+            const Color ink=selected?selectionInk:
+                !presetTextColours_ && favourited ? rgb(0x56E496) : presetNameInk(hit.bank,hit.slot);
+            std::string line=name;
+            if(hit.slot<int(bank.slotMetadata.size()) && !bank.slotMetadata[size_t(hit.slot)].empty())
+                line += "  ·  " + bank.slotMetadata[size_t(hit.slot)];
+            text(g,toWide(line.c_str()),x0+5,y0+2,540.f,14.f,10.0f,
+                 ink,false,false,true);
         }
         return;
     }
@@ -3066,47 +3061,47 @@ void WindowsEditor::drawBrowser(Graphics& g) {
     if(!newUserView && !favouriteView && (selectedBank_<0 || selectedBank_>=int(banks_.size())))return;
     const int count=favouriteView?int(favourites_.size()):
         newUserView?s2::kBankSlots:int(banks_[size_t(selectedBank_)].slots.size());
-    const int rows=std::max(1,(count+3)/4);
-    const int columns=4;
     for(int rr=0;rr<20;rr++) {
-        const int br=rr+slotScroll_;
-        if(br>=rows)break;
-        for(int col=0;col<columns;col++) {
-            const int slotIndex=col*rows+br;
-            if(slotIndex>=count)continue;
-            const int realSlot=(!writing_ && selectedBank_>=0) ?
-                displaySlotAt(selectedBank_,slotIndex) : slotIndex;
-            const float x0=204.f+float(col)*138.5f;
-            const float y0=65.f+float(rr)*20.f;
-            std::string label;
-            bool valid=false,favourited=false;
-            int actualBank=selectedBank_,actualSlot=realSlot;
-            if(favouriteView) {
-                const auto& fav=favourites_[size_t(slotIndex)];
-                valid=resolveFavourite(fav,actualBank,actualSlot);
-                label=valid?banks_[size_t(actualBank)].slots[size_t(actualSlot)]:fav.name+" (missing)";
-                favourited=true;
-            } else if(!newUserView) {
-                label=banks_[size_t(selectedBank_)].slots[size_t(realSlot)];
-                valid=!label.empty();
-                favourited=valid && isFavourite(selectedBank_,realSlot);
-            }
-            const bool selected=(favouriteView?slotIndex:realSlot)==selectedSlot_;
-            const float width=136.f;
-            fill(g,selected?selectionFill:browserBackground,x0,y0,width,18);
-            wchar_t prefix[16];
-            std::swprintf(prefix,16,L"%03d:",(favouriteView?slotIndex:realSlot)+1);
-            text(g,prefix,x0+3,y0,35,18,10.2f,
-                 presetTextColours_ && valid && favourited ? favouriteNumberInk :
-                 selected && !presetTextColours_ ? selectedNumberInk : numberInk,false,false,true);
-            const Color labelInk=selected?selectionInk:
-                !valid?(favouriteView?rgb(0xB07777):emptyInk):
-                !presetTextColours_ && favourited ? rgb(0x56E496) :
-                presetNameInk(actualBank,actualSlot);
-            text(g,toWide(label.c_str()),x0+39,y0,93.f,18,10.2f,
-                 labelInk,false,false,true);
-            if(realSlot==dropSlot_) roundedOutline(g,p[kDisplayText],x0+.75f,y0+.75f,width-1.5f,16.5f,2.f,1.5f); // move target
+        const int slotIndex=rr+slotScroll_;
+        if(slotIndex>=count)break;
+        const int realSlot=(!writing_ && selectedBank_>=0) ?
+            displaySlotAt(selectedBank_,slotIndex) : slotIndex;
+        const float x0=204.f;
+        const float y0=65.f+float(rr)*20.f;
+        std::string label;
+        bool valid=false,favourited=false;
+        int actualBank=selectedBank_,actualSlot=realSlot;
+        if(favouriteView) {
+            const auto& fav=favourites_[size_t(slotIndex)];
+            valid=resolveFavourite(fav,actualBank,actualSlot);
+            label=valid?banks_[size_t(actualBank)].slots[size_t(actualSlot)]:fav.name+" (missing)";
+            favourited=true;
+        } else if(!newUserView) {
+            label=banks_[size_t(selectedBank_)].slots[size_t(realSlot)];
+            valid=!label.empty();
+            favourited=valid && isFavourite(selectedBank_,realSlot);
         }
+        const bool selected=(favouriteView?slotIndex:realSlot)==selectedSlot_;
+        const float width=550.f;
+        fill(g,selected?selectionFill:browserBackground,x0,y0,width,18);
+        wchar_t prefix[16];
+        std::swprintf(prefix,16,L"%03d:",(favouriteView?slotIndex:realSlot)+1);
+        text(g,prefix,x0+3,y0,35,18,10.2f,
+             presetTextColours_ && valid && favourited ? favouriteNumberInk :
+             selected && !presetTextColours_ ? selectedNumberInk : numberInk,false,false,true);
+        const Color labelInk=selected?selectionInk:
+            !valid?(favouriteView?rgb(0xB07777):emptyInk):
+            !presetTextColours_ && favourited ? rgb(0x56E496) :
+            presetNameInk(actualBank,actualSlot);
+        if(valid) {
+            label += actualBank>=0 && actualBank<int(banks_.size()) &&
+                     actualSlot<int(banks_[size_t(actualBank)].slotMetadata.size()) ?
+                     (banks_[size_t(actualBank)].slotMetadata[size_t(actualSlot)].empty() ? "" :
+                      "  ·  "+banks_[size_t(actualBank)].slotMetadata[size_t(actualSlot)]) : "";
+        }
+        text(g,toWide(label.c_str()),x0+39,y0,505.f,18,10.2f,
+             labelInk,false,false,true);
+        if(realSlot==dropSlot_) roundedOutline(g,p[kDisplayText],x0+.75f,y0+.75f,width-1.5f,16.5f,2.f,1.5f); // move target
     }
     if(writing_ && selectedBank_>=0 && banks_[size_t(selectedBank_)].readOnly)
         text(g,L"Factory bank is read-only. Choose a user bank.",213,445,490,19,10,rgb(0xE2A3A3));
@@ -3400,9 +3395,7 @@ void WindowsEditor::loadSlot(int bank,int slot) {
             return item.bank==bank && item.slot==slot;
         });
         if(match!=searchResults_.end()) {
-            const int count=int(searchResults_.size());
-            const int rows=std::max(1,(count+3)/4);
-            const int row=int(match-searchResults_.begin())%rows;
+            const int row=int(match-searchResults_.begin());
             if(row<slotScroll_) slotScroll_=row;
             else if(row>=slotScroll_+20) slotScroll_=row-19;
         }
@@ -3837,9 +3830,8 @@ void WindowsEditor::wheel(int direction,float x,float y) {
             const int count=searchActive()?int(searchResults_.size()):
                 selectedBank_==kFavouritesBank?int(favourites_.size()):
                 selectedBank_==kNewUserBank?s2::kBankSlots:int(banks_[size_t(selectedBank_)].slots.size());
-            const int rows=(count+3)/4;
             const int amount=(direction>0?1:-1)*std::max(1,(std::abs(direction)+1)/2);
-            const int next=std::clamp(slotScroll_-amount,0,std::max(0,rows-20));
+            const int next=std::clamp(slotScroll_-amount,0,std::max(0,count-20));
             if(next!=slotScroll_) {slotScroll_=next;invalidate(kBrowserRect);}
         }
         return;
