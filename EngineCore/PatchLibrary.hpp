@@ -15,7 +15,6 @@
 // moved to the Trash. Bundled starter banks are copied in once
 // (SeedStarterBanks).
 
-#include "PresetMetadata.hpp"
 #include "Sy1Codec.hpp"
 #include "TextEncoding.hpp"
 
@@ -212,10 +211,6 @@ inline std::vector<std::filesystem::path> FolderChildren(const std::filesystem::
 struct PatchRef {
     std::string name; // first line of the .sy1 ("" = empty slot)
     std::string file; // .sy1 path ("" = empty)
-    std::string metadata; // deterministic browsing hints derived from patch values
-    uint64_t fileSize = 0;
-    int64_t fileTime = 0; // filesystem clock ticks; Windows-only index cache
-    bool metadataReady = false;
     bool Empty() const { return file.empty(); }
 };
 
@@ -281,51 +276,8 @@ public:
         std::getline(f, name);
         name = LegacyToUtf8(name.substr(0, name.find('\r')));
         std::lock_guard<std::mutex> lock(mutex_);
-        names_[key] = {size, time, name, {}, false};
+        names_[key] = {size, time, name};
         return true;
-    }
-    bool Metadata(std::filesystem::directory_entry e, std::string &name, std::string &metadata,
-                  uint64_t &sizeOut, int64_t &timeOut) {
-        std::error_code ec;
-        e.refresh(ec);
-        const std::uintmax_t size=e.file_size(ec);
-        if(ec) return false;
-        const auto time=e.last_write_time(ec);
-        if(ec) return false;
-        const std::string key=e.path().string();
-        const int64_t stamp=static_cast<int64_t>(time.time_since_epoch().count());
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            const auto it=names_.find(key);
-            if(it!=names_.end() && it->second.size==size && it->second.time==time &&
-               it->second.metadataReady) {
-                name=it->second.name;
-                metadata=it->second.metadata;
-                sizeOut=uint64_t(size);
-                timeOut=stamp;
-                return true;
-            }
-        }
-        std::ifstream f(e.path(),std::ios::binary);
-        if(!f) return false;
-        const std::string contents(std::istreambuf_iterator<char>(f),{});
-        if(f.bad()) return false;
-        Sy1Patch patch=ParseSy1(contents);
-        patch.name=LegacyToUtf8(patch.name);
-        name=patch.name;
-        metadata=PresetMetadata(patch);
-        sizeOut=uint64_t(size);
-        timeOut=stamp;
-        std::lock_guard<std::mutex> lock(mutex_);
-        names_[key]={size,time,name,metadata,true};
-        return true;
-    }
-    void RememberMetadata(const std::filesystem::path &path, uint64_t size, int64_t timeStamp,
-                          const std::string &name, const std::string &metadata) {
-        using Clock=std::filesystem::file_time_type;
-        const auto time=Clock(Clock::duration(static_cast<Clock::duration::rep>(timeStamp)));
-        std::lock_guard<std::mutex> lock(mutex_);
-        names_[path.string()]={std::uintmax_t(size),time,name,metadata,true};
     }
     void Forget(const std::filesystem::path &path) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -337,8 +289,6 @@ private:
         std::uintmax_t size;
         std::filesystem::file_time_type time;
         std::string name;
-        std::string metadata;
-        bool metadataReady = false;
     };
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> names_;
@@ -392,13 +342,7 @@ public:
 #if defined(_WIN32)
     // Restore a previously scanned Windows-only preset index. The index
     // contains names and paths, never preset bytes or synthesis parameters.
-    void AdoptIndex(std::vector<PatchBank> banks) {
-        for(const auto &bank:banks)
-            for(const auto &slot:bank.slots)
-                if(!slot.Empty() && slot.metadataReady)
-                    PatchNameCache::Shared().RememberMetadata(slot.file,slot.fileSize,slot.fileTime,slot.name,slot.metadata);
-        banks_=std::move(banks);
-    }
+    void AdoptIndex(std::vector<PatchBank> banks) { banks_ = std::move(banks); }
 #endif
 
     int FindBySource(const std::string &source) const {
@@ -436,18 +380,7 @@ public:
         std::error_code ec;
         if (!b.slots[slot].Empty() && std::filesystem::path(b.slots[slot].file) != target)
             std::filesystem::remove(b.slots[slot].file, ec);
-        PatchRef ref;
-        ref.name=patch.name;
-        ref.file=target.string();
-        ref.metadata=PresetMetadata(patch);
-        ref.metadataReady=true;
-        std::error_code statError;
-        const auto bytes=std::filesystem::file_size(target,statError);
-        if(!statError) ref.fileSize=uint64_t(bytes);
-        const auto modified=std::filesystem::last_write_time(target,statError);
-        if(!statError) ref.fileTime=static_cast<int64_t>(modified.time_since_epoch().count());
-        PatchNameCache::Shared().RememberMetadata(target,ref.fileSize,ref.fileTime,ref.name,ref.metadata);
-        b.slots[slot]=std::move(ref);
+        b.slots[slot] = {patch.name, target.string()};
         return true;
     }
 
@@ -465,17 +398,7 @@ public:
             const std::filesystem::path target = std::filesystem::path(dst.source) / SlotFileName(s);
             if (!dst.slots[size_t(s)].Empty() || std::filesystem::exists(target, ec)) continue;
             if (!std::filesystem::copy_file(src.file, target, ec)) return -2;
-            PatchRef copied=src;
-            copied.file=target.string();
-            std::error_code statError;
-            const auto bytes=std::filesystem::file_size(target,statError);
-            if(!statError) copied.fileSize=uint64_t(bytes);
-            const auto modified=std::filesystem::last_write_time(target,statError);
-            if(!statError) copied.fileTime=static_cast<int64_t>(modified.time_since_epoch().count());
-            dst.slots[size_t(s)]=std::move(copied);
-            const auto& saved=dst.slots[size_t(s)];
-            if(saved.metadataReady)
-                PatchNameCache::Shared().RememberMetadata(target,saved.fileSize,saved.fileTime,saved.name,saved.metadata);
+            dst.slots[size_t(s)] = {src.name, target.string()};
             return s;
         }
         return -1;
@@ -541,13 +464,8 @@ private:
         std::vector<std::pair<std::string, PatchRef>> files;
         for (const auto &f : items) {
             const std::string fn = f.path().filename().string();
-            PatchRef patch;
-            if (IsSy1(fn) && PatchNameCache::Shared().Metadata(
-                    f,patch.name,patch.metadata,patch.fileSize,patch.fileTime)) {
-                patch.file=f.path().string();
-                patch.metadataReady=true;
-                files.push_back({fn,std::move(patch)});
-            }
+            std::string patchName;
+            if (IsSy1(fn) && PatchNameCache::Shared().Name(f, patchName)) files.push_back({fn, {patchName, f.path().string()}});
         }
         AssignSlots(bank, std::move(files));
         banks_.push_back(std::move(bank));
@@ -1077,14 +995,7 @@ public:
             j += "\"name\":" + JsonString(banks[b].name) + ",\"source\":" + JsonString(banks[b].source) +
                  ",\"readOnly\":" + (banks[b].readOnly ? "true" : "false") + ",\"slots\":[";
             for (int s = 0; s < kBankSlots; ++s) j += (s ? "," : "") + JsonString(banks[b].slots[size_t(s)].name);
-            j += "]";
-#if defined(_WIN32)
-            j += ",\"metadata\":[";
-            for (int s = 0; s < kBankSlots; ++s)
-                j += (s ? "," : "") + JsonString(banks[b].slots[size_t(s)].metadata);
-            j += "]";
-#endif
-            j += "}";
+            j += "]}";
         }
         return j + "]}";
     }
