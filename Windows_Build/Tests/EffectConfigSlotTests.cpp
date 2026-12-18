@@ -24,7 +24,7 @@ int main() {
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const fs::path file = root / oxo::wineffectslots::kFileName;
     const std::vector<int> effectIds{77, 78, 79, 80, 81};
-    const std::vector<int> delayIds{35, 36, 37, 65, 82, 83, 90};
+    const std::vector<int> delayIds{35, 36, 37, 65, 82, 83, 98};
     const std::vector<int> effectA{1, 10, 24, 88, 96};
     const std::vector<int> effectB{0, 3, 72, 40, 12};
     const std::vector<int> delayA{12, 91, 25, 1, 2, 65, 44};
