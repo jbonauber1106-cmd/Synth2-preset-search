@@ -2874,7 +2874,7 @@ void WindowsEditor::updateSearchControl() {
     }
     const float sx=float(std::max(1,rect.getWidth()))/kDesignWidth;
     const float sy=float(std::max(1,rect.getHeight()))/kDesignHeight;
-    constexpr int editX=204, controlY=38, editWidth=116, buttonX=321, buttonWidth=19, controlHeight=19;
+    constexpr int editX=204, controlY=39, editWidth=116, buttonX=321, buttonWidth=19, controlHeight=19;
     if(!editSearch_) {
         editSearch_=CreateWindowExW(0,L"EDIT",searchQuery_.c_str(),
             WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL|WS_TABSTOP,
