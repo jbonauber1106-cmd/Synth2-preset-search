@@ -91,7 +91,7 @@ if not exist "%REVERB_TESTS%" (set "REASON=Reverb DSP tests not built" & goto fa
 "%REVERB_TESTS%" >>"%LOG%" 2>&1
 if errorlevel 1 (set "REASON=Reverb DSP tests failed" & goto fail)
 
-echo [5/6] Effect configuration slot tests...
+echo [5/5] Effect configuration slot tests...
 set "EFFECT_CONFIG_TESTS=%BUILD%\bin\Release\synth2_effect_config_tests.exe"
 if not exist "%EFFECT_CONFIG_TESTS%" (set "REASON=Effect config tests not built" & goto fail)
 "%EFFECT_CONFIG_TESTS%" >>"%LOG%" 2>&1
