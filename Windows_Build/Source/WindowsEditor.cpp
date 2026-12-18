@@ -234,6 +234,28 @@ void fill(Graphics& g, const Color& c, float x,float y,float w,float h) {
 void stroke(Graphics& g, const Color& c, float x,float y,float w,float h,float width=1) {
     Pen p(c,width); g.DrawRectangle(&p,x,y,w,h);
 }
+struct BrowserScrollbarThumb { float top = 64.f, height = 400.f; };
+BrowserScrollbarThumb browserScrollbarThumb(int count,int scroll) {
+    constexpr float top=64.f, trackHeight=400.f;
+    constexpr int visibleRows=20;
+    BrowserScrollbarThumb thumb;
+    if(count<=visibleRows) return thumb;
+    thumb.height=std::min(trackHeight,std::max(24.f,trackHeight*visibleRows/float(count)));
+    const int maximum=std::max(1,count-visibleRows);
+    const float travel=trackHeight-thumb.height;
+    thumb.top=top+travel*std::clamp(float(scroll)/float(maximum),0.f,1.f);
+    return thumb;
+}
+int browserScrollbarValue(float pointerY,float dragOffset,int count) {
+    constexpr float top=64.f, trackHeight=400.f;
+    constexpr int visibleRows=20;
+    const auto thumb=browserScrollbarThumb(count,0);
+    const int maximum=std::max(0,count-visibleRows);
+    const float travel=trackHeight-thumb.height;
+    if(maximum==0 || travel<=0.f) return 0;
+    const float thumbTop=std::clamp(pointerY-dragOffset,top,top+travel);
+    return std::clamp(int(std::lround((thumbTop-top)/travel*maximum)),0,maximum);
+}
 // The drag cursor over a bank row: the arrow with a "+" box (the copy
 // cursor macOS shows for the mac's .copy drop proposal; Windows has no
 // stock one outside OLE drag and drop). 32x32 ARGB, hotspot = the tip.
@@ -2364,6 +2386,14 @@ bool WindowsEditor::offersNewUserBank() const {
 int WindowsEditor::bankRowCount() const {
     return int(bankOrder_.size())+(writing_?0:1)+(offersNewUserBank()?1:0);
 }
+int WindowsEditor::slotRowCount() const {
+    if(!writing_ && searchActive()) return int(searchResults_.size());
+    if(writing_ && selectedBank_==kNewUserBank) return s2::kBankSlots;
+    if(!writing_ && selectedBank_==kFavouritesBank) return int(favourites_.size());
+    if(selectedBank_>=0 && selectedBank_<int(banks_.size()))
+        return int(banks_[size_t(selectedBank_)].slots.size());
+    return 0;
+}
 int WindowsEditor::bankRowOf(int bank) const {
     if(bank==kFavouritesBank)return writing_?-1:0;
     if(bank==kNewUserBank) return offersNewUserBank() ? int(bankOrder_.size()) : -1;
@@ -2884,6 +2914,9 @@ void WindowsEditor::updateSearchControl() {
         if(editSearch_) {
             SendMessageW(editSearch_,WM_SETFONT,WPARAM(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
             SendMessageW(editSearch_,EM_SETLIMITTEXT,256,0);
+            const LRESULT margins=SendMessageW(editSearch_,EM_GETMARGINS,0,0);
+            SendMessageW(editSearch_,EM_SETMARGINS,EC_LEFTMARGIN,
+                         MAKELONG(LOWORD(margins)+1,HIWORD(margins)));
             SendMessageW(editSearch_,kEditSetCueBanner,TRUE,
                          reinterpret_cast<LPARAM>(L"Search all presets..."));
             SetWindowLongPtrW(editSearch_,GWLP_USERDATA,GetWindowLongPtrW(editSearch_,GWLP_WNDPROC));
@@ -2988,6 +3021,17 @@ void WindowsEditor::drawBrowser(Graphics& g) {
     fill(g,browserBackground,x+1,y+28,190,h-30);
     fill(g,browserBackground,x+191,y+28,w-192,h-30);
     stroke(g,p[kHeader],x+190,y+28,1,h-30);
+    auto drawScrollbar=[&](float sx,int total,int scroll) {
+        const Color track=blend(browserBackground,p[kHeader],.42f);
+        const Color thumbInk=blend(browserBackground,p[kDisplayText],.62f);
+        fill(g,track,sx,64.f,4.f,400.f);
+        const auto thumb=browserScrollbarThumb(total,scroll);
+        roundedFill(g,thumbInk,sx,thumb.top,4.f,thumb.height,2.f);
+    };
+    auto drawPresetPaneChrome=[&](int total) {
+        stroke(g,blend(browserBackground,p[kHeader],.48f),396.5f,64.f,1.f,400.f,1.f);
+        drawScrollbar(756.f,total,slotScroll_);
+    };
     constexpr float row=20;
     const int visualCount=bankRowCount(); // favourites (+ banks, or new User)
     for(int i=0;i<20;i++) {
@@ -3014,11 +3058,13 @@ void WindowsEditor::drawBrowser(Graphics& g) {
                       const size_t split=name.rfind(L" / ");
                       return split==std::wstring::npos ? name : name.substr(split+3); })(),
              39,ry,116,18,10.5f,bankText,false,false,true);
-        text(g,isNewUser?L"new":std::to_wstring(count),164,ry,30,18,10.5f,bankText,false,true,true);
-        if(bi>=0 && bi==dropBank_) stroke(g,p[kDisplayText],8.75f,ry+.75f,185.5f,17.5f,1.5f); // copy target
+        text(g,isNewUser?L"new":std::to_wstring(count),160,ry,27,18,10.5f,bankText,false,true,true);
+        if(bi>=0 && bi==dropBank_) stroke(g,p[kDisplayText],8.75f,ry+.75f,179.5f,17.5f,1.5f); // copy target
     }
+    drawScrollbar(190.f,visualCount,bankScroll_);
     if(knownRevision_<=0) {
         text(g,L"Scanning preset banks in the background...",204,90,510,30,12,rgb(0xC1DCE0));
+        drawPresetPaneChrome(slotRowCount());
         return;
     }
     if(!writing_ && searchActive()) {
@@ -3026,6 +3072,7 @@ void WindowsEditor::drawBrowser(Graphics& g) {
         if(count==0) {
             text(g,L"No presets match that name.",220,88,490,25,12,rgb(0xC1DCE0));
             text(g,L"Try a shorter or different search.",220,112,490,20,10,p[kDisplayText]);
+            drawPresetPaneChrome(count);
             return;
         }
         for(int rr=0;rr<20;rr++) {
@@ -3041,26 +3088,36 @@ void WindowsEditor::drawBrowser(Graphics& g) {
             const float y0=65.f+float(rr)*20.f;
             const bool selected=hit.bank==selectedBank_ && hit.slot==selectedSlot_;
             const bool favourited=isFavourite(hit.bank,hit.slot);
-            fill(g,selected?selectionFill:browserBackground,x0,y0,550.f,18.f);
+            fill(g,selected?selectionFill:browserBackground,x0,y0,548.f,18.f);
             const Color ink=selected?selectionInk:
                 !presetTextColours_ && favourited ? rgb(0x56E496) : presetNameInk(hit.bank,hit.slot);
-            std::string line=name;
-            if(hit.slot<int(bank.slotMetadata.size()) && !bank.slotMetadata[size_t(hit.slot)].empty())
-                line += "  ·  " + bank.slotMetadata[size_t(hit.slot)];
-            text(g,toWide(line.c_str()),x0+5,y0+2,540.f,14.f,10.0f,
+            text(g,toWide(name.c_str()),x0+5,y0+2,180.f,14.f,10.0f,
                  ink,false,false,true);
+            if(hit.slot<int(bank.slotMetadata.size())) {
+                const std::string& description=bank.slotMetadata[size_t(hit.slot)];
+                if(!description.empty()) {
+                    const Color descriptionInk=selected?blend(selectionFill,selectionInk,.62f):
+                        blend(browserBackground,p[kDisplayText],.66f);
+                    text(g,toWide(description.c_str()),403.f,y0+2,347.f,14.f,9.5f,
+                         descriptionInk,false,false,true);
+                }
+            }
         }
+        drawPresetPaneChrome(count);
         return;
     }
     if(selectedBank_==-1) {
         text(g,L"Select a bank or Favourites.",204,90,510,30,12,rgb(0xC1DCE0));
+        drawPresetPaneChrome(0);
         return;
     }
     const bool newUserView=writing_ && selectedBank_==kNewUserBank; // all slots free
     const bool favouriteView=!writing_ && selectedBank_==kFavouritesBank;
-    if(!newUserView && !favouriteView && (selectedBank_<0 || selectedBank_>=int(banks_.size())))return;
-    const int count=favouriteView?int(favourites_.size()):
-        newUserView?s2::kBankSlots:int(banks_[size_t(selectedBank_)].slots.size());
+    if(!newUserView && !favouriteView && (selectedBank_<0 || selectedBank_>=int(banks_.size()))) {
+        drawPresetPaneChrome(0);
+        return;
+    }
+    const int count=slotRowCount();
     for(int rr=0;rr<20;rr++) {
         const int slotIndex=rr+slotScroll_;
         if(slotIndex>=count)break;
@@ -3082,7 +3139,7 @@ void WindowsEditor::drawBrowser(Graphics& g) {
             favourited=valid && isFavourite(selectedBank_,realSlot);
         }
         const bool selected=(favouriteView?slotIndex:realSlot)==selectedSlot_;
-        const float width=550.f;
+        const float width=548.f;
         fill(g,selected?selectionFill:browserBackground,x0,y0,width,18);
         wchar_t prefix[16];
         std::swprintf(prefix,16,L"%03d:",(favouriteView?slotIndex:realSlot)+1);
@@ -3093,16 +3150,21 @@ void WindowsEditor::drawBrowser(Graphics& g) {
             !valid?(favouriteView?rgb(0xB07777):emptyInk):
             !presetTextColours_ && favourited ? rgb(0x56E496) :
             presetNameInk(actualBank,actualSlot);
-        if(valid) {
-            label += actualBank>=0 && actualBank<int(banks_.size()) &&
-                     actualSlot<int(banks_[size_t(actualBank)].slotMetadata.size()) ?
-                     (banks_[size_t(actualBank)].slotMetadata[size_t(actualSlot)].empty() ? "" :
-                      "  ·  "+banks_[size_t(actualBank)].slotMetadata[size_t(actualSlot)]) : "";
-        }
-        text(g,toWide(label.c_str()),x0+39,y0,505.f,18,10.2f,
+        text(g,toWide(label.c_str()),x0+39,y0,145.f,18,10.2f,
              labelInk,false,false,true);
+        if(valid && actualBank>=0 && actualBank<int(banks_.size()) &&
+           actualSlot>=0 && actualSlot<int(banks_[size_t(actualBank)].slotMetadata.size())) {
+            const std::string& description=banks_[size_t(actualBank)].slotMetadata[size_t(actualSlot)];
+            if(!description.empty()) {
+                const Color descriptionInk=selected?blend(selectionFill,selectionInk,.62f):
+                    blend(browserBackground,p[kDisplayText],.66f);
+                text(g,toWide(description.c_str()),403.f,y0+2,347.f,14.f,9.5f,
+                     descriptionInk,false,false,true);
+            }
+        }
         if(realSlot==dropSlot_) roundedOutline(g,p[kDisplayText],x0+.75f,y0+.75f,width-1.5f,16.5f,2.f,1.5f); // move target
     }
+    drawPresetPaneChrome(count);
     if(writing_ && selectedBank_>=0 && banks_[size_t(selectedBank_)].readOnly)
         text(g,L"Factory bank is read-only. Choose a user bank.",213,445,490,19,10,rgb(0xE2A3A3));
 }
@@ -3664,6 +3726,25 @@ void WindowsEditor::mouseDown(float x,float y,bool doubleClick) {
     // Route to the browser only inside the browser's actual visible bounds.
     // Header controls and the bottom strip keep their normal mouse actions.
     if(browser_ && x>=6.f && x<764.f && y>=34.f && y<478.f) {
+        if(y>=64.f && y<464.f && x>=190.f && x<196.f) {
+            const auto thumb=browserScrollbarThumb(bankRowCount(),bankScroll_);
+            browserScrollbarDrag_=1;
+            browserScrollbarDragOffset_=(y>=thumb.top && y<=thumb.top+thumb.height)?y-thumb.top:thumb.height*.5f;
+            bankScroll_=browserScrollbarValue(y,browserScrollbarDragOffset_,bankRowCount());
+            SetCapture(window_);
+            repaint();
+            return;
+        }
+        if(y>=64.f && y<464.f && x>=756.f && x<763.f) {
+            const int count=slotRowCount();
+            const auto thumb=browserScrollbarThumb(count,slotScroll_);
+            browserScrollbarDrag_=2;
+            browserScrollbarDragOffset_=(y>=thumb.top && y<=thumb.top+thumb.height)?y-thumb.top:thumb.height*.5f;
+            slotScroll_=browserScrollbarValue(y,browserScrollbarDragOffset_,count);
+            SetCapture(window_);
+            repaint();
+            return;
+        }
         browserClick(x,y,doubleClick);
         return;
     }
@@ -3759,6 +3840,17 @@ void WindowsEditor::mouseMove(float x, float y) {
         if(layoutDragging_)moveLayoutDrag(x,y);
         return;
     }
+    if(browserScrollbarDrag_==1) {
+        const int next=browserScrollbarValue(y,browserScrollbarDragOffset_,bankRowCount());
+        if(next!=bankScroll_) {bankScroll_=next;repaint();}
+        return;
+    }
+    if(browserScrollbarDrag_==2) {
+        const int count=slotRowCount();
+        const int next=browserScrollbarValue(y,browserScrollbarDragOffset_,count);
+        if(next!=slotScroll_) {slotScroll_=next;repaint();}
+        return;
+    }
     if(!resizeDragging_ && !press_.active) updateHover(x,y);
     if(press_.active) {dragMove(x,y);return;}
     if(resizeDragging_) {
@@ -3779,6 +3871,13 @@ void WindowsEditor::mouseMove(float x, float y) {
     show(dragId_);
 }
 void WindowsEditor::mouseUp() {
+    if(browserScrollbarDrag_!=0) {
+        browserScrollbarDrag_=0;
+        browserScrollbarDragOffset_=0.f;
+        if(GetCapture()==window_)ReleaseCapture();
+        repaint();
+        return;
+    }
     if(layoutDragging_) {finishLayoutDrag(true);return;}
     if(press_.active) {dragEnd(true);return;}
     if(resizeDragging_) {
@@ -3804,11 +3903,8 @@ void WindowsEditor::wheel(int direction,float x,float y) {
             // notch. A standard wheel step now moves eight bank entries.
             const int next=std::clamp(bankScroll_-direction,0,std::max(0,bankRowCount()-20));
             if(next!=bankScroll_) {bankScroll_=next;invalidate(kBrowserRect);}
-        } else if(searchActive() || selectedBank_==kFavouritesBank || selectedBank_==kNewUserBank ||
-                  (selectedBank_>=0 && selectedBank_<int(banks_.size()))) {
-            const int count=searchActive()?int(searchResults_.size()):
-                selectedBank_==kFavouritesBank?int(favourites_.size()):
-                selectedBank_==kNewUserBank?s2::kBankSlots:int(banks_[size_t(selectedBank_)].slots.size());
+        } else if(slotRowCount()>0) {
+            const int count=slotRowCount();
             const int amount=(direction>0?1:-1)*std::max(1,(std::abs(direction)+1)/2);
             const int next=std::clamp(slotScroll_-amount,0,std::max(0,count-20));
             if(next!=slotScroll_) {slotScroll_=next;invalidate(kBrowserRect);}
