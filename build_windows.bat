@@ -76,7 +76,7 @@ goto fail
 :configured
 
 echo [2/5] Building Synth2+.vst3...
-"%CMAKE%" --build "%BUILD%" --config Release --target OxoSynth2VST3 synth2_storage_tests synth2_reverb_tests --parallel >>"%LOG%" 2>&1
+"%CMAKE%" --build "%BUILD%" --config Release --target OxoSynth2VST3 synth2_storage_tests synth2_reverb_tests synth2_effect_config_tests --parallel >>"%LOG%" 2>&1
 if errorlevel 1 (set "REASON=Build failed" & goto fail)
 
 echo [3/5] Storage tests...
@@ -90,6 +90,12 @@ set "REVERB_TESTS=%BUILD%\bin\Release\synth2_reverb_tests.exe"
 if not exist "%REVERB_TESTS%" (set "REASON=Reverb DSP tests not built" & goto fail)
 "%REVERB_TESTS%" >>"%LOG%" 2>&1
 if errorlevel 1 (set "REASON=Reverb DSP tests failed" & goto fail)
+
+echo [5/6] Effect configuration slot tests...
+set "EFFECT_CONFIG_TESTS=%BUILD%\\bin\\Release\\synth2_effect_config_tests.exe"
+if not exist "%EFFECT_CONFIG_TESTS%" (set "REASON=Effect config tests not built" & goto fail)
+"%EFFECT_CONFIG_TESTS%" >>"%LOG%" 2>&1
+if errorlevel 1 (set "REASON=Effect config tests failed" & goto fail)
 
 if not defined BENCH goto built
 echo [bench] Building and running the engine CPU bench...
