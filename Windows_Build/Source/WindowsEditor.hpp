@@ -343,10 +343,13 @@ private:
     int userBank() const;           // the library's "User" bank, -1 = none
     bool offersNewUserBank() const; // write dialog shows the kNewUserBank row
     int bankRowCount() const;       // browser bank rows (+ new User)
+    int slotRowCount() const;       // rows in the currently visible preset pane
     int selectedBank_ = -1;
     int selectedSlot_ = -1;
     int bankScroll_ = 0;
     int slotScroll_ = 0;
+    int browserScrollbarDrag_ = 0; // 1 = banks, 2 = presets
+    float browserScrollbarDragOffset_ = 0.f;
     int knownRevision_ = -1;
     int knownSerial_ = -1;
     // Display-only tracking: holds fast Release transitions long enough for
