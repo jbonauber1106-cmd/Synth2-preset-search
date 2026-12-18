@@ -51,8 +51,7 @@ OXO_TEST(PresetMetadataClassifiesFilterTone) {
 
     patch.values[kFilterFreq] = 110;
     OXO_EXPECT(PresetMetadata(patch).find("Bright") != std::string::npos);
-}
 
     patch.values[kFilterType] = 5;
-    patch.values[kFilterFreq] = 110;
     OXO_EXPECT(PresetMetadata(patch).find("Neutral") != std::string::npos);
+}
