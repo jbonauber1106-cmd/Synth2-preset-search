@@ -19,7 +19,7 @@
 namespace oxo::winindex {
 namespace fs = std::filesystem;
 
-inline constexpr char kMagic[] = "OxoSynth2PresetIndex01";
+inline constexpr char kMagic[] = "OxoSynth2PresetIndex02";
 inline constexpr unsigned kMaxBanks = 50000;
 inline constexpr unsigned kMaxName = 65536;
 inline constexpr std::uintmax_t kMaxIndexSize = 128 * 1024 * 1024;
@@ -34,6 +34,18 @@ inline bool Get32(std::istream& input, uint32_t& result) {
         const int ch=input.get();
         if (ch==std::char_traits<char>::eof()) return false;
         result |= uint32_t(uint8_t(ch)) << (i*8);
+    }
+    return true;
+}
+inline void Put64(std::ostream& output, uint64_t value) {
+    for(unsigned i=0;i<8;++i) output.put(char((value>>(i*8))&255));
+}
+inline bool Get64(std::istream& input,uint64_t& result) {
+    result=0;
+    for(unsigned i=0;i<8;++i) {
+        const int ch=input.get();
+        if(ch==std::char_traits<char>::eof()) return false;
+        result|=uint64_t(uint8_t(ch))<<(i*8);
     }
     return true;
 }
@@ -96,6 +108,12 @@ inline bool Save(const fs::path& dataRoot, const fs::path& libraryRoot,
             }
             Put32(out,i);
             good=PutString(out,slot.name) && PutString(out,filename);
+            if(good) {
+                Put64(out,slot.fileSize);
+                Put64(out,static_cast<uint64_t>(slot.fileTime));
+                Put32(out,slot.metadataReady?1u:0u);
+                good=PutString(out,slot.metadata);
+            }
         }
     }
     out.flush();good=good && bool(out);
@@ -148,11 +166,21 @@ inline bool Load(const fs::path& dataRoot, const fs::path& libraryRoot,
         uint32_t slots=0;
         if (!Get32(in,slots) || slots>s2::kBankSlots) return false;
         for (uint32_t j=0;j<slots;++j) {
-            uint32_t id=0;
-            std::string label,file;
+            uint32_t id=0,metadataReady=0;
+            uint64_t fileSize=0,fileTime=0;
+            std::string label,file,metadata;
             if (!Get32(in,id) || id>=s2::kBankSlots || !bank.slots[id].Empty() ||
-                !GetString(in,label) || !GetString(in,file) || !SafeFileName(file)) return false;
-            bank.slots[id]={std::move(label),(fs::path(bank.source)/file).string()};
+                !GetString(in,label) || !GetString(in,file) || !SafeFileName(file) ||
+                !Get64(in,fileSize) || !Get64(in,fileTime) || !Get32(in,metadataReady) ||
+                metadataReady>1 || !GetString(in,metadata)) return false;
+            s2::PatchRef patch;
+            patch.name=std::move(label);
+            patch.file=(fs::path(bank.source)/file).string();
+            patch.fileSize=fileSize;
+            patch.fileTime=static_cast<int64_t>(fileTime);
+            patch.metadata=std::move(metadata);
+            patch.metadataReady=metadataReady!=0;
+            bank.slots[id]=std::move(patch);
         }
         loaded.push_back(std::move(bank));
     }
