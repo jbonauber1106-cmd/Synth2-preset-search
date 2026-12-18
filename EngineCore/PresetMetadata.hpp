@@ -48,10 +48,13 @@ inline std::string PresetMetadata(const Sy1Patch &patch) {
     if (v[kEffectOn] != 0 || v[kDelayOn] != 0 || v[kChorusOn] != 0)
         tags.emplace_back("Effects");
 
-    // Synth1's filter frequency is the cutoff control. Higher values allow
-    // more upper-frequency content through in low-pass mode; use broad thirds
-    // of the native 0..127 range rather than pretending to measure exact Hz.
-    if (v[kFilterFreq] <= 42) tags.emplace_back("Warm");
+    // Synth1's filter frequency is the cutoff control. Across its low-pass,
+    // high-pass and band-pass modes, the higher setting shifts the effective
+    // pass region upward; use broad thirds of the native 0..127 knob range.
+    // The fork's notch mode removes a band rather than tilting the spectrum,
+    // so do not infer Warm / Bright from its centre frequency alone.
+    if (v[kFilterType] == 5) tags.emplace_back("Neutral");
+    else if (v[kFilterFreq] <= 42) tags.emplace_back("Warm");
     else if (v[kFilterFreq] >= 85) tags.emplace_back("Bright");
     else tags.emplace_back("Neutral");
 
