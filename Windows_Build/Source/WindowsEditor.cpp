@@ -3287,6 +3287,7 @@ bool WindowsEditor::keyDown(UINT key) {
     }
     if(writing_ || (key!=VK_UP && key!=VK_DOWN && key!=VK_LEFT && key!=VK_RIGHT)) return false;
     if(searchActive()) {
+        if(key==VK_LEFT || key==VK_RIGHT) return true;
         if(searchResults_.empty()) return true;
         auto match=std::find_if(searchResults_.begin(),searchResults_.end(),[this](const SearchResult& item) {
             return item.bank==selectedBank_ && item.slot==selectedSlot_;
