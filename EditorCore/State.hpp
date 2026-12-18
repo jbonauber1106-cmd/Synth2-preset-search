@@ -42,7 +42,11 @@ inline std::vector<uint8_t> EncodeState(const PluginState &state) {
     const auto u32 = [&](uint32_t v) {
         for (int i = 0; i < 4; ++i) out.push_back(uint8_t(v >> (8 * i)));
     };
-    const uint32_t version = 7u;
+    bool hasLocks = false;
+    for (uint8_t locked : state.parameterLocks) hasLocks = hasLocks || locked != 0;
+    const uint32_t version = !state.presetSearchQuery.empty() ? 7u
+                           : hasLocks ? 6u
+                           : state.editorWidth ? 5u : 4u;
     u32(version);
     u32(uint32_t(state.volume));
     u32(uint32_t(state.program.slot));
