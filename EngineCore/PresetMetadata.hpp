@@ -20,7 +20,7 @@ inline std::string PresetMetadata(const Sy1Patch &patch) {
     const int release = v[kAmpRelease];
 
     std::vector<std::string_view> tags;
-    tags.reserve(6);
+    tags.reserve(7);
 
     // Envelope family. Values are native Synth1 knob values (0..127).
     // Very short, low-sustain envelopes read as hits; a short attack with a
@@ -47,6 +47,13 @@ inline std::string PresetMetadata(const Sy1Patch &patch) {
     if (v[kUnisonOn] != 0) tags.emplace_back("Unison");
     if (v[kEffectOn] != 0 || v[kDelayOn] != 0 || v[kChorusOn] != 0)
         tags.emplace_back("Effects");
+
+    // Synth1's filter frequency is the cutoff control. Higher values allow
+    // more upper-frequency content through in low-pass mode; use broad thirds
+    // of the native 0..127 range rather than pretending to measure exact Hz.
+    if (v[kFilterFreq] <= 42) tags.emplace_back("Warm");
+    else if (v[kFilterFreq] >= 85) tags.emplace_back("Bright");
+    else tags.emplace_back("Neutral");
 
     std::string result;
     for (const auto tag : tags) {
