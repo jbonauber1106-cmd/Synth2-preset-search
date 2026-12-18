@@ -146,6 +146,13 @@ private:
     void drawControlDynamic(Gdiplus::Graphics& g, const Control& c, bool hovered);
     void drawWave(Gdiplus::Graphics& g, const Control& c);
     void drawChrome(Gdiplus::Graphics& g, int id, bool hovered);
+    // Two small header actions per supported effects section: SAVE / LOAD.
+    Gdiplus::RectF effectConfigActionRect(int action) const;
+    int effectConfigActionAt(float x, float y) const;
+    void drawEffectConfigButton(Gdiplus::Graphics& g, int action, bool hovered);
+    void showEffectConfigMenu(int action, int screenX, int screenY);
+    void saveEffectConfig(int sectionIndex, int slot);
+    void loadEffectConfig(int sectionIndex, int slot);
     void drawBrowser(Gdiplus::Graphics& g);
     void paint(HDC screen, const RECT& dirty);
     bool ensureBuffers(HDC screen, int width, int height);
@@ -358,6 +365,7 @@ private:
     int hoveredParam_ = -1; // LCD-only, independent of visual button hover
     int hoveredControl_ = -1;
     int hoveredChrome_ = 0;
+    int hoveredEffectConfigAction_ = -1;
     bool trackingMouseLeave_ = false;
     bool resizeDragging_ = false;
     POINT resizeStartScreen_{};
