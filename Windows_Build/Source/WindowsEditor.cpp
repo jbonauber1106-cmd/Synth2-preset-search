@@ -53,37 +53,6 @@ constexpr int kThemeCommand=1000; // theme menu items: kThemeCommand + index int
 constexpr UINT kEditSetCueBanner=0x1501; // EM_SETCUEBANNER; no Common Controls link needed
 constexpr int kClearSearchControlId=0x5353;
 
-// Synth2PresetSearchPatch: readable results, clear button, persistent query
-// Synth2PresetSearchPatch: escape closes browser; themed non-flickering controls
-std::wstring loadRememberedPresetSearch() {
-    const auto root=storage::Root();
-    if(root.empty()) return {};
-    std::ifstream stream(root/"preset_search.txt",std::ios::binary);
-    if(!stream) return {};
-    std::string utf8((std::istreambuf_iterator<char>(stream)),{});
-    if(stream.bad()) return {};
-    if(utf8.size()>1024) utf8.resize(1024);
-    if(utf8.empty()) return {};
-    const int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,utf8.data(),int(utf8.size()),nullptr,0);
-    if(length<=0) return {};
-    std::wstring query(size_t(length),L'\0');
-    if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,utf8.data(),int(utf8.size()),query.data(),length)<=0) return {};
-    if(query.size()>256) query.resize(256);
-    return query;
-}
-
-void saveRememberedPresetSearch(const std::wstring& query) {
-    const auto root=storage::Root();
-    if(root.empty()) return;
-    std::error_code ec;
-    std::filesystem::create_directories(root,ec);
-    const int length=WideCharToMultiByte(CP_UTF8,0,query.data(),int(query.size()),nullptr,0,nullptr,nullptr);
-    if(length==0 && !query.empty()) return;
-    std::string utf8(size_t(length),'\0');
-    if(length>0 && WideCharToMultiByte(CP_UTF8,0,query.data(),int(query.size()),utf8.data(),length,nullptr,nullptr)<=0) return;
-    std::ofstream stream(root/"preset_search.txt",std::ios::binary|std::ios::trunc);
-    if(stream && !utf8.empty()) stream.write(utf8.data(),std::streamsize(utf8.size()));
-}
 constexpr const wchar_t* kProjectURL=L"https://github.com/chab/oxo_synth2";
 // A plain Win32 About dialog: no Common Controls v6 import. VST3 modules
 // must be loadable by Steinberg's moduleinfotool and hosts without a v6
@@ -2904,7 +2873,7 @@ void WindowsEditor::updateEditControl() {
 void WindowsEditor::updateSearchControl() {
     if(!window_) return;
     if(!searchStateInitialized_) {
-        searchQuery_=loadRememberedPresetSearch();
+        searchQuery_=controller_ ? toWide(controller_->PresetSearchQuery().c_str()) : std::wstring{};
         searchStateInitialized_=true;
         rebuildSearchResults();
     }
@@ -4656,7 +4625,7 @@ LRESULT WindowsEditor::windowMessage(UINT msg,WPARAM wp,LPARAM lp) {
             query.resize(size_t(std::max(0,length)));
             if(query!=searchQuery_) {
                 searchQuery_=std::move(query);
-                saveRememberedPresetSearch(searchQuery_);
+                if(controller_) controller_->SetPresetSearchQuery(toUtf8(searchQuery_));
                 if(btnClearSearch_) ShowWindow(btnClearSearch_,searchQuery_.empty()?SW_HIDE:SW_SHOWNA);
                 slotScroll_=0;
                 rebuildSearchResults();
