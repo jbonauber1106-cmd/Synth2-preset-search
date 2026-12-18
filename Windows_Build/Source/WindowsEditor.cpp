@@ -4373,7 +4373,7 @@ void WindowsEditor::showParameterMenu(const Control& c){
     if(parameterMenuItems_.empty())return;
     const int count=int(parameterMenuItems_.size());
     const bool wave=id==42||id==47,source=id==86||id==88,assign=id==87||id==89;
-    const int rows=wave?3:id==78?5:source?16:assign?12:count>16?(count+1)/2:count;
+    const int rows=wave?3:id==78?6:source?16:assign?12:count>16?(count+1)/2:count;
     const int cols=(count+rows-1)/rows;
     const float cellW=wave?26.f:source?74.f:assign?125.f:std::max(30.f,c.w);
     const float cellH=16.f;
