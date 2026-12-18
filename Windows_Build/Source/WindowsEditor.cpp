@@ -3395,7 +3395,10 @@ LRESULT CALLBACK WindowsEditor::searchFieldProc(HWND field,UINT msg,WPARAM wp,LP
 // SynthModel.load: the browser follows the loaded patch.
 void WindowsEditor::loadSlot(int bank,int slot) {
     if(!hooks_.loadLibraryPatch || !hooks_.loadLibraryPatch(hooks_.ctx,bank,slot)) return;
-    if(bank!=selectedBank_) slotScroll_=0;
+    // Global search results are independent of the selected bank. Keep their
+    // viewport when loading a match from another bank; the result's index
+    // below still scrolls into view when keyboard navigation leaves the page.
+    if(bank!=selectedBank_ && !searchActive()) slotScroll_=0;
     selectedBank_=bank;selectedSlot_=slot;
     scrollBankIntoView(bank);
     if(searchActive()) {
