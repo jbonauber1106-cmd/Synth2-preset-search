@@ -40,18 +40,74 @@ OXO_TEST(PresetMetadataIdentifiesPlayingCharacteristics) {
     OXO_EXPECT(PresetMetadata(patch).find("Single pitch") == std::string::npos);
 }
 
-
-OXO_TEST(PresetMetadataClassifiesFilterTone) {
+OXO_TEST(PresetMetadataClassifiesFilterToneConservatively) {
     Sy1Patch patch;
+    patch.values[kFilterAmount] = 64;
+
     patch.values[kFilterFreq] = 20;
-    OXO_EXPECT(PresetMetadata(patch).find("Warm") != std::string::npos);
+    OXO_EXPECT(PresetToneTag(patch) == "Warm");
 
     patch.values[kFilterFreq] = 64;
-    OXO_EXPECT(PresetMetadata(patch).find("Neutral") != std::string::npos);
+    OXO_EXPECT(PresetToneTag(patch) == "Neutral");
 
     patch.values[kFilterFreq] = 110;
-    OXO_EXPECT(PresetMetadata(patch).find("Bright") != std::string::npos);
+    OXO_EXPECT(PresetToneTag(patch) == "Bright");
 
+    // A notch removes a band rather than giving a broad warm / bright tilt.
     patch.values[kFilterType] = 5;
-    OXO_EXPECT(PresetMetadata(patch).find("Neutral") != std::string::npos);
+    OXO_EXPECT(PresetToneTag(patch).empty());
+}
+
+OXO_TEST(PresetMetadataUsesFilterModeAndEnvelopeSustain) {
+    Sy1Patch patch;
+    patch.values[kFilterType] = 2; // high-pass
+    patch.values[kFilterFreq] = 20;
+    patch.values[kFilterAmount] = 64;
+    OXO_EXPECT(PresetToneTag(patch) == "Neutral");
+
+    patch.values[kFilterFreq] = 100;
+    OXO_EXPECT(PresetToneTag(patch) == "Bright");
+
+    // The filter envelope's sustain point changes the long-term cutoff.
+    patch.values[kFilterType] = 0; // low-pass
+    patch.values[kFilterFreq] = 64;
+    patch.values[kFilterAmount] = 127;
+    patch.values[kFilterSustain] = 127;
+    OXO_EXPECT(PresetToneTag(patch) == "Bright");
+
+    patch.values[kFilterAmount] = 0;
+    OXO_EXPECT(PresetToneTag(patch) == "Warm");
+}
+
+OXO_TEST(PresetMetadataAccountsForOutputEqAndAmbiguity) {
+    Sy1Patch patch;
+    patch.values[kFilterAmount] = 64;
+    patch.values[kFilterFreq] = 64;
+
+    patch.values[kEqTone] = 24; // strong output low-pass
+    OXO_EXPECT(PresetToneTag(patch) == "Warm");
+
+    patch.values[kEqTone] = 116; // strong output high-pass
+    OXO_EXPECT(PresetToneTag(patch) == "Bright");
+
+    // Opposing extreme filter / EQ settings are mixed, not "Neutral".
+    patch.values[kFilterFreq] = 20;
+    OXO_EXPECT(PresetToneTag(patch).empty());
+
+    // Strong resonance can dominate the filter cutoff's broad tonal tilt.
+    patch.values[kEqTone] = 64;
+    patch.values[kFilterRes] = 115;
+    OXO_EXPECT(PresetToneTag(patch).empty());
+}
+
+OXO_TEST(PresetMetadataTreatsSaturationAsUncertaintyNotBrightness) {
+    Sy1Patch patch;
+    patch.values[kFilterFreq] = 20;
+    patch.values[kFilterAmount] = 64;
+    OXO_EXPECT(PresetToneTag(patch) == "Warm");
+
+    // Saturation follows the filter and adds harmonics, so a warm-only
+    // inference is softened rather than promoted to a Bright label.
+    patch.values[kFilterSat] = 120;
+    OXO_EXPECT(PresetToneTag(patch) == "Neutral");
 }
