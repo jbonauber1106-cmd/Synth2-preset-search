@@ -29,6 +29,8 @@ int main() {
     const std::vector<int> effectB{0, 3, 72, 40, 12};
     const std::vector<int> delayA{12, 91, 25, 1, 2, 65, 44};
     std::error_code ec;
+    if (!Check(oxo::wineffectslots::kSlotCount == 5, "each section exposes exactly five slots"))
+        return 1;
     auto fail = [&](const char* message) {
         fs::remove_all(root, ec);
         return Check(false, message) ? 0 : 1;
@@ -42,6 +44,10 @@ int main() {
     std::vector<int> loaded;
     if (!Check(oxo::wineffectslots::ReadSlot(file, "FX", 1, effectIds, loaded) && loaded == effectA,
                "effect slot round-trip")) return fail("effect slot round-trip");
+    if (!Check(oxo::wineffectslots::SaveSlot(file, "FX", 5, effectIds, effectA),
+               "save the fifth and final slot")) return fail("save slot five");
+    if (!Check(oxo::wineffectslots::ReadSlot(file, "FX", 5, effectIds, loaded) && loaded == effectA,
+               "fifth slot round-trip")) return fail("fifth slot round-trip");
     if (!Check(oxo::wineffectslots::SaveSlot(file, "FX", 2, effectIds, effectB),
                "save a second slot")) return fail("save a second slot");
     if (!Check(oxo::wineffectslots::SaveSlot(file, "TD", 1, delayIds, delayA),
