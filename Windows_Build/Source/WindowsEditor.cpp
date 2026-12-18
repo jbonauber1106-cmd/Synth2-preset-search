@@ -3313,42 +3313,20 @@ bool WindowsEditor::keyDown(UINT key) {
         }
         return true;
     }
-    if(byName) {
-        // While the bank is name-sorted, keyboard navigation follows the
-        // visible rows/columns but loads the real, unchanged preset slots.
-        const int count=int(slots.size()),rows=std::max(1,(count+3)/4);
-        const int position=slotDisplayPosition(selectedBank_,loadedSlot);
-        if(position<0) return true;
-        if(key==VK_UP || key==VK_DOWN) {
+    // The browser is a single vertical list: Up/Down follow the visible
+    // order (including name-sorted banks); Left/Right have no adjacent patch.
+    if(key==VK_UP || key==VK_DOWN) {
+        if(byName) {
+            const int count=int(slots.size());
+            const int position=slotDisplayPosition(selectedBank_,loadedSlot);
+            if(position<0) return true;
             const int step=key==VK_DOWN?1:-1;
             for(int at=position+step;at>=0 && at<count;at+=step) {
                 const int slot=displaySlotAt(selectedBank_,at);
                 if(!slots[size_t(slot)].empty()) {loadSlot(selectedBank_,slot);break;}
             }
-        } else {
-            const int col=position/rows+(key==VK_RIGHT?1:-1);
-            if(col<0 || col*rows>=count) return true;
-            const int wanted=col*rows+position%rows;
-            int best=-1;
-            for(int at=col*rows;at<std::min((col+1)*rows,count);at++) {
-                const int slot=displaySlotAt(selectedBank_,at);
-                if(!slots[size_t(slot)].empty() &&
-                   (best<0 || std::abs(at-wanted)<std::abs(best-wanted))) best=at;
-            }
-            if(best>=0) loadSlot(selectedBank_,displaySlotAt(selectedBank_,best));
-        }
-        return true;
+        } else stepPatch(key==VK_DOWN?1:-1);
     }
-    // Number order retains the original keyboard-navigation behaviour.
-    if(key==VK_UP || key==VK_DOWN) {stepPatch(key==VK_DOWN?1:-1);return true;}
-    const int count=int(slots.size()), rows=std::max(1,(count+3)/4);
-    const int col=loadedSlot/rows+(key==VK_RIGHT?1:-1);
-    if(col<0 || col*rows>=count) return true;
-    const int wanted=col*rows+loadedSlot%rows;
-    int best=-1;
-    for(int s=col*rows;s<std::min((col+1)*rows,count);s++)
-        if(!slots[size_t(s)].empty() && (best<0 || std::abs(s-wanted)<std::abs(best-wanted))) best=s;
-    if(best>=0) loadSlot(selectedBank_,best);
     return true;
 }
 tresult PLUGIN_API WindowsEditor::onKeyDown(char16 key,int16 keyCode,int16 modifiers) {
