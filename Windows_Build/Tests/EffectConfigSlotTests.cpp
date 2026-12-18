@@ -1,6 +1,8 @@
 #include "Windows_Build/Source/WindowsEffectConfigSlots.hpp"
 
 #include <chrono>
+#include <cstdio>
+#include <iterator>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
