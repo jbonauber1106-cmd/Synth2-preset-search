@@ -75,7 +75,6 @@ private:
         std::string source;
         bool readOnly = false;
         std::vector<std::string> slots;
-        std::vector<std::string> slotMetadata; // inline browsing hints, parallel to slots
         std::vector<uint32_t> slotColors; // RGB or winpresetcolour sentinel
         std::vector<int> slotOrder; // display position -> real slot number (never renumbers patches)
         std::wstring wideName; // for the natural sort
